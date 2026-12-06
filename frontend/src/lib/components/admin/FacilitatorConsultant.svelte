@@ -1,7 +1,7 @@
 <script lang="ts">
     import { onMount } from "svelte";
     import { browser } from '$app/env';
-    import { streamGeminiChat, type GeminiResponseChunk, withCsrf } from "#lib/gemini.ts";
+    import { DEFAULT_GEMINI_MODEL, streamGeminiChat, type GeminiResponseChunk, withCsrf } from "#lib/gemini.ts";
 
     import {
         X,
@@ -279,7 +279,7 @@
                 SYSTEM_PROMPT,
                 {
                     apiKey,
-                    model: "gemini-3.6-flash",
+                    model: DEFAULT_GEMINI_MODEL,
                     tools: [{ googleSearch: {} }],
                 },
             );

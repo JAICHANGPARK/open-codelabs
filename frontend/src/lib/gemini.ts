@@ -1,5 +1,7 @@
 import { encryptForBackend, getEncryptionPassword } from './crypto';
 
+export const DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen";
+
 export interface GeminiConfig {
     apiKey: string;
     model?: string;
@@ -12,7 +14,7 @@ export interface GeminiStructuredConfig extends GeminiConfig {
         | { urlContext?: {} }
         | { url_context?: {} }
     >;
-    thinkingConfig?: { thinkingLevel: "low" | "medium" | "high" };
+    thinkingConfig?: { thinkingLevel: "low" | "medium" | "high" | "xhigh" };
 }
 
 export interface ThinkingContent {
@@ -141,7 +143,7 @@ export async function* streamGeminiResponseRobust(
     if (isServerlessMode()) {
         if (!config.apiKey) throw new Error("API Key is required for serverless mode");
         // Direct call for serverless mode
-        const model = config.model || "gemini-3.6-flash";
+        const model = config.model || DEFAULT_GEMINI_MODEL;
         // alt=sse is required to use parseGoogleStream logic
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${config.apiKey}`;
         const tools = normalizeGeminiToolsForRest(config.tools);
@@ -186,7 +188,7 @@ export async function* streamGeminiResponseRobust(
             body: JSON.stringify({
                 prompt: `Context:\n${context}\n\nQuestion:\n${prompt}`,
                 api_key: apiKey || undefined, // Send encrypted if we have it
-                model: config.model || "gemini-3.6-flash",
+                model: config.model || DEFAULT_GEMINI_MODEL,
                 tools
             }),
         });
@@ -213,7 +215,7 @@ export async function* streamGeminiChat(
 
     if (isServerlessMode()) {
         apiKeyRequired();
-        const model = config.model || "gemini-3.6-flash";
+        const model = config.model || DEFAULT_GEMINI_MODEL;
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${config.apiKey}`;
         const tools = normalizeGeminiToolsForRest(config.tools);
 
@@ -252,7 +254,7 @@ export async function* streamGeminiChat(
                 system_instruction: systemPrompt,
                 contents,
                 api_key: apiKey || undefined,
-                model: config.model || "gemini-3.6-flash",
+                model: config.model || DEFAULT_GEMINI_MODEL,
                 tools
             }),
         });
@@ -343,7 +345,7 @@ export async function* streamGeminiStructuredOutput(
 
     if (isServerlessMode()) {
         if (!config.apiKey) throw new Error("API Key is required for serverless mode");
-        const model = config.model || "gemini-3.6-flash";
+        const model = config.model || DEFAULT_GEMINI_MODEL;
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${config.apiKey}`;
         const tools = normalizeGeminiToolsForRest(config.tools);
 
@@ -394,7 +396,7 @@ export async function* streamGeminiStructuredOutput(
                 prompt: prompt,
                 system_instruction: systemPrompt,
                 api_key: apiKey || undefined,
-                model: config.model || "gemini-3.6-flash",
+                model: config.model || DEFAULT_GEMINI_MODEL,
                 generation_config: generationConfig,
                 tools
             }),

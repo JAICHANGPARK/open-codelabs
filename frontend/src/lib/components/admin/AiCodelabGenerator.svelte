@@ -15,6 +15,7 @@
    } from "@lucide/svelte";
    import Github from "#lib/components/icons/Github.svelte";
     import {
+        DEFAULT_GEMINI_MODEL,
         streamGeminiStructuredOutput,
         type GeminiStructuredConfig,
     } from "#lib/gemini.ts";
@@ -823,7 +824,7 @@ Provide actionable improvements for every issue found (e.g., "Step 3 lacks a fil
                 codelabSchema,
                 {
             apiKey,
-            model: "gemini-3.6-flash",
+            model: DEFAULT_GEMINI_MODEL,
             tools: tools.length > 0 ? tools : undefined,
                     thinkingConfig: { thinkingLevel: "high" },
                 },
@@ -1222,7 +1223,7 @@ Provide actionable improvements for every issue found (e.g., "Step 3 lacks a fil
                 planSchema,
                 {
             apiKey,
-            model: "gemini-3.6-flash",
+            model: DEFAULT_GEMINI_MODEL,
                     thinkingConfig: { thinkingLevel: "high" },
                 },
             );
@@ -1310,7 +1311,7 @@ Provide actionable improvements for every issue found (e.g., "Step 3 lacks a fil
                 buildCodelabSchema(advancedTargetLanguage),
                 {
             apiKey,
-            model: "gemini-3.6-flash",
+            model: DEFAULT_GEMINI_MODEL,
             tools: tools.length > 0 ? tools : undefined,
                     thinkingConfig: { thinkingLevel: "high" },
                 },
@@ -1428,7 +1429,7 @@ Provide actionable improvements for every issue found (e.g., "Step 3 lacks a fil
                 reviewSchema,
                 {
             apiKey,
-            model: "gemini-3.6-flash",
+            model: DEFAULT_GEMINI_MODEL,
                     thinkingConfig: { thinkingLevel: "high" },
                 },
             );
@@ -1506,7 +1507,7 @@ Provide actionable improvements for every issue found (e.g., "Step 3 lacks a fil
                 buildCodelabSchema(advancedTargetLanguage),
                 {
             apiKey,
-            model: "gemini-3.6-flash",
+            model: DEFAULT_GEMINI_MODEL,
             tools: tools.length > 0 ? tools : undefined,
                     thinkingConfig: { thinkingLevel: "high" },
                 },

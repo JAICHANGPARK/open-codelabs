@@ -1,7 +1,7 @@
 <script lang="ts">
     import { onMount } from "svelte";
     import { browser } from '$app/env';
-    import { streamGeminiResponseRobust } from "#lib/gemini.ts";
+    import { DEFAULT_GEMINI_MODEL, streamGeminiResponseRobust } from "#lib/gemini.ts";
     import { saveAiConversation } from "#lib/api.ts";
     import { X, Send, Key, Sparkles, Loader2 } from "@lucide/svelte";
     import { attendeeMarked as marked } from "#lib/markdown.ts";
@@ -91,7 +91,7 @@
                         step_number: stepNumber,
                         question: fullQuestion,
                         answer: response,
-                        model: "gemini-3.6-flash" // Default model
+                        model: DEFAULT_GEMINI_MODEL // Default model
                     });
                 } catch (saveError) {
                     console.error("Failed to save AI conversation:", saveError);

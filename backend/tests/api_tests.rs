@@ -2040,7 +2040,7 @@ async fn test_backup_export_inspect_restore_and_upload_success_paths() {
                 .header(header::COOKIE, admin_cookie.clone())
                 .header("x-csrf-token", admin_csrf.clone())
                 .body(Body::from(
-                    serde_json::to_vec(&json!({ "prompt": "hello", "model": "gemini-3.6-flash" }))
+                    serde_json::to_vec(&json!({ "prompt": "hello", "model": "gemini-4-hydrogen" }))
                         .unwrap(),
                 ))
                 .unwrap(),
@@ -2069,7 +2069,7 @@ async fn test_backup_export_inspect_restore_and_upload_success_paths() {
                         "step_number": 1,
                         "question": "Q?",
                         "answer": "A!",
-                        "model": "gemini-3.6-flash"
+                        "model": "gemini-4-hydrogen"
                     }))
                     .unwrap(),
                 ))
@@ -3329,7 +3329,7 @@ async fn test_ai_edge_paths_and_thread_guards() {
                         serde_json::to_vec(&json!({
                             "prompt": "hello",
                             "api_key": "not-encrypted",
-                            "model": "gemini-3.6-flash"
+                            "model": "gemini-4-hydrogen"
                         }))
                         .unwrap(),
                     ))
@@ -3351,7 +3351,7 @@ async fn test_ai_edge_paths_and_thread_guards() {
                     .header("x-csrf-token", admin_csrf.clone())
                     .body(Body::from(
                         serde_json::to_vec(
-                            &json!({ "prompt": "hello", "model": "gemini-3.6-flash" }),
+                            &json!({ "prompt": "hello", "model": "gemini-4-hydrogen" }),
                         )
                         .unwrap(),
                     ))
@@ -3397,7 +3397,7 @@ async fn test_ai_edge_paths_and_thread_guards() {
                     .body(Body::from(
                         serde_json::to_vec(&json!({
                             "prompt": "hello",
-                            "model": "gemini-3.6-flash",
+                            "model": "gemini-4-hydrogen",
                             "codelab_id": codelab.id
                         }))
                         .unwrap(),
@@ -3428,7 +3428,7 @@ async fn test_ai_edge_paths_and_thread_guards() {
                         serde_json::to_vec(&json!({
                             "prompt": "hello",
                             "api_key": encrypted_payload_key,
-                            "model": "gemini-3.6-flash",
+                            "model": "gemini-4-hydrogen",
                             "codelab_id": codelab.id
                         }))
                         .unwrap(),
@@ -3454,7 +3454,7 @@ async fn test_ai_edge_paths_and_thread_guards() {
                     .header("x-csrf-token", admin_csrf.clone())
                     .body(Body::from(
                         serde_json::to_vec(&json!({
-                            "model": "gemini-3.6-flash",
+                            "model": "gemini-4-hydrogen",
                             "contents": [{
                                 "role": "user",
                                 "parts": [{ "text": "hello" }]
@@ -4257,7 +4257,7 @@ async fn test_backup_custom_restore_and_empty_upload_errors() {
                 "step_number": 1,
                 "question": "q",
                 "answer": "a",
-                "model": "gemini-3.6-flash",
+                "model": "gemini-4-hydrogen",
                 "usage_metadata": "{}",
                 "created_at": timestamp
             }],

@@ -34,6 +34,7 @@
         type Quiz,
     } from "#lib/api.ts";
     import {
+        DEFAULT_GEMINI_MODEL,
         streamGeminiResponseRobust,
         streamGeminiStructuredOutput,
         type GeminiStructuredConfig,
@@ -165,7 +166,7 @@
     let selectionRange = $state<{ start: number; end: number } | null>(null);
     let aiLoading = $state(false);
 
-    const EDITOR_IMPROVEMENT_MODEL = "gemini-3.1-flash-lite-preview";
+    const EDITOR_IMPROVEMENT_MODEL = DEFAULT_GEMINI_MODEL;
 
     // Drag & Drop State
     let draggedStepIndex = $state<number | null>(null);
@@ -1199,7 +1200,7 @@
 
             const promptBudget = Math.max(0, MAX_GUIDE_PROMPT_CHARS - systemPrompt.length - PROMPT_CONTEXT_PREFIX_LEN - PROMPT_QUESTION_PREFIX_LEN);
             const { prompt } = buildGuidePrompt(promptHeader, promptBudget);
-            const stream = streamGeminiResponseRobust(prompt, systemPrompt, { apiKey: geminiApiKey, model: "gemini-3.6-flash" });
+            const stream = streamGeminiResponseRobust(prompt, systemPrompt, { apiKey: geminiApiKey, model: DEFAULT_GEMINI_MODEL });
             let responseText = "";
             codelab.guide_markdown = "";
             for await (const chunk of stream) {
@@ -1243,7 +1244,7 @@
 
             const planData = await streamStructuredJson<GuidePlan>(planPrompt, systemPrompt, buildGuidePlanSchema(targetLanguage), {
                 apiKey: geminiApiKey,
-                model: "gemini-3.6-flash",
+                model: DEFAULT_GEMINI_MODEL,
                 thinkingConfig: { thinkingLevel: "high" }
             });
 
@@ -1265,7 +1266,7 @@
 
             const draftData = await streamStructuredJson<GuideDraft>(draftPrompt, systemPrompt, buildGuideDraftSchema(targetLanguage), {
                 apiKey: geminiApiKey,
-                model: "gemini-3.6-flash",
+                model: DEFAULT_GEMINI_MODEL,
                 tools: [{ googleSearch: {} }],
                     thinkingConfig: { thinkingLevel: "high" },
                 },
@@ -1307,7 +1308,7 @@
                 buildGuideReviewSchema(targetLanguage),
                 {
                 apiKey: geminiApiKey,
-                model: "gemini-3.6-flash",
+                model: DEFAULT_GEMINI_MODEL,
                 thinkingConfig: { thinkingLevel: "high" }
             });
 
@@ -1357,7 +1358,7 @@
                 buildGuideDraftSchema(targetLanguage),
                 {
                     apiKey: geminiApiKey,
-                    model: "gemini-3.6-flash",
+                    model: DEFAULT_GEMINI_MODEL,
                     tools: [{ googleSearch: {} }],
                     thinkingConfig: { thinkingLevel: "high" },
                 },

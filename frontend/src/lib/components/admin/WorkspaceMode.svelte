@@ -16,7 +16,7 @@
         type CodeServerInfo,
     } from '#lib/api-backend.ts';
     import WorkspaceBrowser from '#lib/components/admin/WorkspaceBrowser.svelte';
-    import { streamGeminiStructuredOutput, type GeminiStructuredConfig } from '#lib/gemini.ts';
+    import { DEFAULT_GEMINI_MODEL, streamGeminiStructuredOutput, type GeminiStructuredConfig } from '#lib/gemini.ts';
     import type { Step } from '#lib/api.ts';
     import { fade } from 'svelte/transition';
     import { t } from 'svelte-i18n';
@@ -265,7 +265,7 @@
 
         const config: GeminiStructuredConfig = {
             apiKey: geminiApiKey,
-            model: "gemini-3.6-flash"
+            model: DEFAULT_GEMINI_MODEL
         };
 
         let responseText = "";
