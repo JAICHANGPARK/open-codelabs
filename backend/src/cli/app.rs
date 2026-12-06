@@ -313,9 +313,19 @@ enum CodelabCommand {
         output: Option<PathBuf>,
         format: ManifestFormat,
     },
+    Validate {
+        manifest: PathBuf,
+    },
     Push {
         manifest: PathBuf,
         id: Option<String>,
+        upsert_by_title: bool,
+        write_id: bool,
+        dry_run: bool,
+        skip_workspace: bool,
+    },
+    Status {
+        id: String,
     },
     PushSteps {
         id: String,
@@ -359,6 +369,14 @@ impl ManifestFormat {
     }
 }
 
+fn default_true() -> bool {
+    true
+}
+
+fn default_workspace_structure_type() -> String {
+    "folder".to_string()
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 struct CodelabManifest {
     version: u32,
@@ -367,10 +385,15 @@ struct CodelabManifest {
     title: String,
     description: String,
     author: String,
+    #[serde(default = "default_true")]
     is_public: bool,
+    #[serde(default)]
     quiz_enabled: bool,
+    #[serde(default)]
     require_quiz: bool,
+    #[serde(default)]
     require_feedback: bool,
+    #[serde(default)]
     require_submission: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     guide_markdown: Option<String>,
@@ -380,6 +403,8 @@ struct CodelabManifest {
     quizzes: Vec<CreateQuiz>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     materials: Vec<CodelabManifestMaterial>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    workspace: Option<CodelabManifestWorkspace>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -388,6 +413,8 @@ struct CodelabManifestStep {
     id: Option<String>,
     title: String,
     file: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    duration: Option<u32>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -399,6 +426,28 @@ struct CodelabManifestMaterial {
     url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     file: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct CodelabManifestWorkspace {
+    #[serde(default = "default_workspace_structure_type")]
+    structure_type: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    starter_dir: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    final_dir: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    exclude: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    snapshots: Vec<CodelabManifestWorkspaceSnapshot>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct CodelabManifestWorkspaceSnapshot {
+    step_number: i32,
+    #[serde(rename = "type")]
+    snapshot_type: String,
+    dir: String,
 }
 
 #[derive(Debug)]
@@ -424,6 +473,8 @@ enum WorkspaceCommand {
         codelab_id: String,
         structure_type: Option<String>,
         files_json: Option<PathBuf>,
+        dir: Option<PathBuf>,
+        exclude: Vec<String>,
     },
     Info {
         codelab_id: String,
@@ -455,7 +506,9 @@ enum WorkspaceCommand {
     BranchUpdate {
         codelab_id: String,
         branch: String,
-        files_json: PathBuf,
+        files_json: Option<PathBuf>,
+        dir: Option<PathBuf>,
+        exclude: Vec<String>,
         delete_json: Option<PathBuf>,
         commit_message: Option<String>,
     },
@@ -466,7 +519,9 @@ enum WorkspaceCommand {
         codelab_id: String,
         step_number: i32,
         folder_type: String,
-        files_json: PathBuf,
+        files_json: Option<PathBuf>,
+        dir: Option<PathBuf>,
+        exclude: Vec<String>,
     },
     FolderFiles {
         codelab_id: String,
@@ -480,8 +535,19 @@ enum WorkspaceCommand {
     FolderUpdate {
         codelab_id: String,
         folder: String,
-        files_json: PathBuf,
+        files_json: Option<PathBuf>,
+        dir: Option<PathBuf>,
+        exclude: Vec<String>,
         delete_json: Option<PathBuf>,
+    },
+    SyncDir {
+        codelab_id: String,
+        structure_type: String,
+        starter_dir: Option<PathBuf>,
+        final_dir: Option<PathBuf>,
+        step_number: i32,
+        final_step_number: Option<i32>,
+        exclude: Vec<String>,
     },
 }
 
@@ -959,6 +1025,27 @@ async fn run(global: GlobalOptions, command: Command) -> Result<()> {
                 print_json(&snapshot)?;
             } else {
                 print_session(&snapshot);
+            }
+        }
+        Command::Codelab(CodelabCommand::Validate { manifest }) => {
+            let report = validate_codelab_manifest_bundle(&manifest).await?;
+            if global.json {
+                print_json(&report)?;
+            } else {
+                println!("Valid manifest {}", report.manifest.display());
+                println!("title: {}", report.title);
+                println!("steps: {}", report.steps);
+                println!("quizzes: {}", report.quizzes);
+                println!("materials: {}", report.materials);
+                if let Some(ws) = &report.workspace {
+                    println!(
+                        "workspace: {} ({} snapshots, {} files, {} skipped)",
+                        ws.structure_type, ws.snapshots, ws.files, ws.skipped_files
+                    );
+                }
+                for warning in &report.warnings {
+                    println!("warning: {warning}");
+                }
             }
         }
         Command::Codelab(command) => {
@@ -1497,41 +1584,97 @@ async fn run_codelab_command(
                 println!("materials: {}", materials.len());
             }
         }
-        CodelabCommand::Push { manifest, id } => {
-            let manifest_path = resolve_manifest_path(&manifest)?;
-            let loaded = load_codelab_manifest(&manifest_path).await?;
-            let target_id = id.or_else(|| loaded.id.clone());
-            let create_payload =
-                create_codelab_payload_from_manifest(&loaded, &manifest_path).await?;
-            let steps_payload = create_steps_payload_from_manifest(&loaded, &manifest_path).await?;
-
-            let (codelab, operation) = match target_id.as_deref() {
-                Some(codelab_id) => (
-                    client.update_codelab(codelab_id, &create_payload).await?,
-                    "updated",
-                ),
-                None => (client.create_codelab(&create_payload).await?, "created"),
-            };
-            client.push_steps(&codelab.id, &steps_payload).await?;
-            sync_manifest_quizzes(client, &codelab.id, &loaded.quizzes).await?;
-            sync_manifest_materials(client, &codelab.id, &loaded.materials, &manifest_path).await?;
+        CodelabCommand::Validate { .. } => {
+            unreachable!("codelab validate is handled offline before creating an API client")
+        }
+        CodelabCommand::Push {
+            manifest,
+            id,
+            upsert_by_title,
+            write_id,
+            dry_run,
+            skip_workspace,
+        } => {
+            let summary = push_codelab_manifest(
+                client,
+                &PushManifestOptions {
+                    manifest,
+                    id,
+                    upsert_by_title,
+                    write_id,
+                    dry_run,
+                    skip_workspace,
+                },
+            )
+            .await?;
 
             if global.json {
-                print_json(&serde_json::json!({
-                    "status": "ok",
-                    "operation": operation,
-                    "codelab_id": codelab.id,
-                    "manifest": manifest_path,
-                    "steps": steps_payload.steps.len(),
-                    "quizzes": loaded.quizzes.len(),
-                    "materials": loaded.materials.len(),
-                }))?;
+                print_json(&summary)?;
+            } else if summary.dry_run {
+                let target = summary.codelab_id.as_deref().unwrap_or("<new>");
+                println!(
+                    "Dry run: would {} codelab {} from {}",
+                    summary.operation,
+                    target,
+                    summary.manifest.display()
+                );
+                println!("steps: {}", summary.steps);
+                println!("quizzes: {}", summary.quizzes);
+                println!("materials: {}", summary.materials);
+                if summary.workspace_snapshots > 0 {
+                    println!("workspace_snapshots: {}", summary.workspace_snapshots);
+                }
             } else {
-                println!("{} codelab {}", capitalize_first(operation), codelab.id);
-                println!("manifest: {}", manifest_path.display());
-                println!("steps: {}", steps_payload.steps.len());
-                println!("quizzes: {}", loaded.quizzes.len());
-                println!("materials: {}", loaded.materials.len());
+                let codelab_id = summary.codelab_id.as_deref().unwrap_or("");
+                println!(
+                    "{} codelab {}",
+                    capitalize_first(&summary.operation),
+                    codelab_id
+                );
+                println!("manifest: {}", summary.manifest.display());
+                println!("steps: {}", summary.steps);
+                println!("quizzes: {}", summary.quizzes);
+                println!("materials: {}", summary.materials);
+                if summary.workspace_synced {
+                    println!("workspace_snapshots: {}", summary.workspace_snapshots);
+                }
+                if summary.wrote_id {
+                    println!("wrote_id: true");
+                }
+            }
+        }
+        CodelabCommand::Status { id } => {
+            let status = fetch_codelab_status(client, &id).await?;
+            if global.json {
+                print_json(&status)?;
+            } else {
+                println!("Codelab: {} ({})", status.title, status.codelab_id);
+                println!("public: {}", status.is_public);
+                println!("steps: {}", status.steps_total);
+                println!(
+                    "attendees: {}/{} completed ({:.1}%)",
+                    status.attendees_completed, status.attendees_total, status.completion_rate_pct
+                );
+                println!(
+                    "help_requests: {} open, {} resolved",
+                    status.help_requests_open, status.help_requests_resolved
+                );
+                println!("submissions: {}", status.submissions_total);
+                println!(
+                    "quizzes: {} | materials: {}",
+                    status.quizzes_total, status.materials_total
+                );
+                if let (Some(diff), Some(sat)) = (status.avg_difficulty, status.avg_satisfaction) {
+                    println!(
+                        "feedback: {} (avg difficulty {:.2}/5, avg satisfaction {:.2}/5)",
+                        status.feedback_total, diff, sat
+                    );
+                } else {
+                    println!("feedback: {}", status.feedback_total);
+                }
+                if let Some(ws) = &status.workspace_structure {
+                    println!("workspace: {ws}");
+                }
             }
         }
         CodelabCommand::PushSteps { id, file } => {
@@ -1628,6 +1771,9 @@ async fn sync_manifest_quizzes(
     codelab_id: &str,
     quizzes: &[CreateQuiz],
 ) -> Result<()> {
+    if quizzes.is_empty() {
+        return Ok(());
+    }
     client.update_quizzes(codelab_id, quizzes).await
 }
 
@@ -1767,6 +1913,50 @@ fn validate_codelab_manifest(manifest: &CodelabManifest, path: &Path) -> Result<
             }
         }
     }
+    if let Some(workspace) = &manifest.workspace {
+        if workspace.structure_type != "folder" && workspace.structure_type != "branch" {
+            bail!(
+                "Manifest {} uses unsupported workspace structure_type `{}`. Use `folder` or `branch`.",
+                path.display(),
+                workspace.structure_type
+            );
+        }
+        let has_starter = workspace
+            .starter_dir
+            .as_deref()
+            .is_some_and(|v| !v.trim().is_empty());
+        let has_final = workspace
+            .final_dir
+            .as_deref()
+            .is_some_and(|v| !v.trim().is_empty());
+        if !has_starter && !has_final && workspace.snapshots.is_empty() {
+            bail!(
+                "Manifest {} has a `workspace` section without `starter_dir`, `final_dir`, or `snapshots`.",
+                path.display()
+            );
+        }
+        for snapshot in &workspace.snapshots {
+            if snapshot.step_number < 1 {
+                bail!(
+                    "Manifest {} contains a workspace snapshot with step_number < 1.",
+                    path.display()
+                );
+            }
+            if snapshot.snapshot_type != "start" && snapshot.snapshot_type != "end" {
+                bail!(
+                    "Manifest {} contains workspace snapshot type `{}`. Use `start` or `end`.",
+                    path.display(),
+                    snapshot.snapshot_type
+                );
+            }
+            if snapshot.dir.trim().is_empty() {
+                bail!(
+                    "Manifest {} contains a workspace snapshot with an empty `dir`.",
+                    path.display()
+                );
+            }
+        }
+    }
     Ok(())
 }
 
@@ -1817,6 +2007,7 @@ async fn write_codelab_manifest_bundle(
             id: Some(step.id.clone()),
             title: step.title.clone(),
             file: normalize_manifest_relative_path(&relative),
+            duration: None,
         });
     }
     let manifest_quizzes = build_manifest_quizzes(quizzes)?;
@@ -1837,6 +2028,7 @@ async fn write_codelab_manifest_bundle(
         steps: manifest_steps,
         quizzes: manifest_quizzes,
         materials: manifest_materials,
+        workspace: None,
     };
 
     let manifest_path = output_dir.join(format.default_manifest_name());
@@ -2050,6 +2242,710 @@ fn capitalize_first(value: &str) -> String {
     }
 }
 
+#[derive(Debug, Clone)]
+pub(crate) struct PushManifestOptions {
+    pub manifest: PathBuf,
+    pub id: Option<String>,
+    pub upsert_by_title: bool,
+    pub write_id: bool,
+    pub dry_run: bool,
+    pub skip_workspace: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct PushManifestSummary {
+    pub status: String,
+    pub dry_run: bool,
+    pub operation: String,
+    pub codelab_id: Option<String>,
+    pub manifest: PathBuf,
+    pub steps: usize,
+    pub quizzes: usize,
+    pub materials: usize,
+    pub workspace_synced: bool,
+    pub workspace_snapshots: usize,
+    pub wrote_id: bool,
+}
+
+#[derive(Debug, Serialize)]
+struct WorkspaceValidationSummary {
+    structure_type: String,
+    snapshots: usize,
+    files: usize,
+    skipped_files: usize,
+}
+
+#[derive(Debug, Serialize)]
+struct ManifestValidationReport {
+    status: String,
+    manifest: PathBuf,
+    title: String,
+    steps: usize,
+    quizzes: usize,
+    materials: usize,
+    workspace: Option<WorkspaceValidationSummary>,
+    warnings: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct CodelabStatusSummary {
+    codelab_id: String,
+    title: String,
+    is_public: bool,
+    steps_total: usize,
+    attendees_total: usize,
+    attendees_completed: usize,
+    completion_rate_pct: f64,
+    help_requests_open: usize,
+    help_requests_resolved: usize,
+    submissions_total: usize,
+    quizzes_total: usize,
+    materials_total: usize,
+    feedback_total: usize,
+    avg_difficulty: Option<f64>,
+    avg_satisfaction: Option<f64>,
+    workspace_structure: Option<String>,
+}
+
+#[derive(Debug)]
+struct DirectoryScanResult {
+    files: Vec<WorkspaceFile>,
+    skipped_files: usize,
+}
+
+#[derive(Debug, Clone)]
+struct WorkspaceSnapshotSpec {
+    step_number: i32,
+    snapshot_type: String,
+    files: Vec<WorkspaceFile>,
+    skipped_files: usize,
+}
+
+#[derive(Debug, Serialize)]
+struct WorkspaceSyncSummary {
+    status: String,
+    codelab_id: String,
+    structure_type: String,
+    workspace_created: bool,
+    snapshots_synced: usize,
+    files_synced: usize,
+    skipped_files: usize,
+    snapshot_names: Vec<String>,
+}
+
+const DEFAULT_WORKSPACE_EXCLUDES: &[&str] = &[
+    ".git",
+    "node_modules",
+    ".venv",
+    "venv",
+    "__pycache__",
+    "target",
+    "dist",
+    "build",
+    ".svelte-kit",
+    ".next",
+    ".DS_Store",
+    "Thumbs.db",
+    ".env",
+    ".env.local",
+    ".env.development",
+    ".env.production",
+    ".idea",
+    ".vscode",
+];
+
+const MAX_WORKSPACE_FILE_BYTES: u64 = 2 * 1024 * 1024;
+
+fn matches_exclude_pattern(rel_posix: &str, name: &str, pattern: &str) -> bool {
+    let trimmed = pattern.trim().trim_matches('/');
+    if trimmed.is_empty() {
+        return false;
+    }
+    if let Some(suffix) = trimmed.strip_prefix('*') {
+        return name.ends_with(suffix) || rel_posix.ends_with(suffix);
+    }
+    if let Some(prefix) = trimmed.strip_suffix('*') {
+        return name.starts_with(prefix) || rel_posix.starts_with(prefix);
+    }
+    if trimmed.contains('/') {
+        rel_posix == trimmed || rel_posix.starts_with(&format!("{trimmed}/"))
+    } else {
+        name == trimmed
+    }
+}
+
+fn should_exclude_entry(rel_posix: &str, name: &str, extra_excludes: &[String]) -> bool {
+    if DEFAULT_WORKSPACE_EXCLUDES.contains(&name) {
+        return true;
+    }
+    extra_excludes
+        .iter()
+        .any(|pattern| matches_exclude_pattern(rel_posix, name, pattern))
+}
+
+fn load_workspace_files_from_dir(
+    dir: &Path,
+    extra_excludes: &[String],
+) -> Result<DirectoryScanResult> {
+    if !dir.exists() {
+        bail!("Workspace directory {} does not exist.", dir.display());
+    }
+    if !dir.is_dir() {
+        bail!("Workspace path {} is not a directory.", dir.display());
+    }
+
+    fn walk_dir(
+        root: &Path,
+        current: &Path,
+        extra_excludes: &[String],
+        files: &mut Vec<WorkspaceFile>,
+        skipped_files: &mut usize,
+    ) -> Result<()> {
+        let mut entries = fs::read_dir(current)
+            .with_context(|| format!("Failed to read directory {}", current.display()))?
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .with_context(|| format!("Failed to iterate directory {}", current.display()))?;
+        entries.sort_by_key(|entry| entry.file_name());
+
+        for entry in entries {
+            let file_type = entry
+                .file_type()
+                .with_context(|| format!("Failed to inspect {}", entry.path().display()))?;
+            if file_type.is_symlink() {
+                *skipped_files += 1;
+                continue;
+            }
+            let path = entry.path();
+            let rel = path
+                .strip_prefix(root)
+                .with_context(|| format!("Failed to strip prefix for {}", path.display()))?;
+            let rel_posix = normalize_manifest_relative_path(rel);
+            let name = entry.file_name().to_string_lossy().to_string();
+
+            if should_exclude_entry(&rel_posix, &name, extra_excludes) {
+                continue;
+            }
+
+            if file_type.is_dir() {
+                walk_dir(root, &path, extra_excludes, files, skipped_files)?;
+                continue;
+            }
+
+            if !file_type.is_file() {
+                *skipped_files += 1;
+                continue;
+            }
+
+            let metadata = entry
+                .metadata()
+                .with_context(|| format!("Failed to read metadata for {}", path.display()))?;
+            if metadata.len() > MAX_WORKSPACE_FILE_BYTES {
+                *skipped_files += 1;
+                continue;
+            }
+
+            let bytes = fs::read(&path)
+                .with_context(|| format!("Failed to read file {}", path.display()))?;
+            match String::from_utf8(bytes) {
+                Ok(content) => files.push(WorkspaceFile {
+                    path: rel_posix,
+                    content,
+                }),
+                Err(_) => {
+                    *skipped_files += 1;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    let mut files = Vec::new();
+    let mut skipped_files = 0usize;
+    walk_dir(dir, dir, extra_excludes, &mut files, &mut skipped_files)?;
+    Ok(DirectoryScanResult {
+        files,
+        skipped_files,
+    })
+}
+
+async fn load_workspace_update_from_dir(
+    dir: &Path,
+    extra_excludes: &[String],
+    delete_path: Option<&Path>,
+    commit_message: Option<String>,
+) -> Result<UpdateWorkspaceFilesRequest> {
+    let scan = load_workspace_files_from_dir(dir, extra_excludes)?;
+    let delete_files = match delete_path {
+        Some(path) => Some(load_delete_files(path).await?),
+        None => None,
+    };
+    Ok(UpdateWorkspaceFilesRequest {
+        files: scan.files,
+        delete_files,
+        commit_message,
+    })
+}
+
+fn plan_manifest_workspace_snapshots(
+    manifest: &CodelabManifest,
+    manifest_path: &Path,
+) -> Result<Option<(String, Vec<WorkspaceSnapshotSpec>)>> {
+    let Some(workspace) = &manifest.workspace else {
+        return Ok(None);
+    };
+
+    let mut specs = Vec::new();
+    if !workspace.snapshots.is_empty() {
+        for snapshot in &workspace.snapshots {
+            let dir_path = resolve_manifest_relative_path(manifest_path, &snapshot.dir);
+            let scan = load_workspace_files_from_dir(&dir_path, &workspace.exclude)?;
+            specs.push(WorkspaceSnapshotSpec {
+                step_number: snapshot.step_number,
+                snapshot_type: snapshot.snapshot_type.clone(),
+                files: scan.files,
+                skipped_files: scan.skipped_files,
+            });
+        }
+    } else {
+        if let Some(starter_dir) = workspace.starter_dir.as_deref() {
+            let dir_path = resolve_manifest_relative_path(manifest_path, starter_dir);
+            let scan = load_workspace_files_from_dir(&dir_path, &workspace.exclude)?;
+            specs.push(WorkspaceSnapshotSpec {
+                step_number: 1,
+                snapshot_type: "start".to_string(),
+                files: scan.files,
+                skipped_files: scan.skipped_files,
+            });
+        }
+        if let Some(final_dir) = workspace.final_dir.as_deref() {
+            let dir_path = resolve_manifest_relative_path(manifest_path, final_dir);
+            let scan = load_workspace_files_from_dir(&dir_path, &workspace.exclude)?;
+            let final_step = manifest.steps.len().max(1) as i32;
+            specs.push(WorkspaceSnapshotSpec {
+                step_number: final_step,
+                snapshot_type: "end".to_string(),
+                files: scan.files,
+                skipped_files: scan.skipped_files,
+            });
+        }
+    }
+
+    Ok(Some((workspace.structure_type.clone(), specs)))
+}
+
+async fn sync_workspace_snapshots(
+    client: &ApiClient,
+    codelab_id: &str,
+    structure_type: &str,
+    snapshots: &[WorkspaceSnapshotSpec],
+) -> Result<WorkspaceSyncSummary> {
+    if structure_type != "folder" && structure_type != "branch" {
+        bail!("Unsupported workspace structure_type `{structure_type}`. Use `folder` or `branch`.");
+    }
+
+    let mut workspace_created = false;
+    match client.workspace_info(codelab_id).await {
+        Ok(existing) => {
+            if existing.structure_type != structure_type {
+                bail!(
+                    "Existing workspace for `{codelab_id}` uses `{}` structure, which does not match `{structure_type}`. Delete it first with `oc workspace delete --codelab-id {codelab_id}` or match its structure_type.",
+                    existing.structure_type
+                );
+            }
+        }
+        Err(_) => {
+            let initial_files = if structure_type == "branch" {
+                snapshots.first().map(|s| s.files.clone())
+            } else {
+                None
+            };
+            client
+                .create_workspace(&CreateCodeServerRequest {
+                    codelab_id: codelab_id.to_string(),
+                    workspace_files: initial_files,
+                    structure_type: Some(structure_type.to_string()),
+                })
+                .await?;
+            workspace_created = true;
+        }
+    }
+
+    let mut files_synced = 0usize;
+    let mut skipped_files = 0usize;
+    let mut snapshot_names = Vec::with_capacity(snapshots.len());
+
+    if structure_type == "folder" {
+        let mut existing_folders = client.list_workspace_folders(codelab_id).await?;
+        for snapshot in snapshots {
+            let name = format!("step-{}-{}", snapshot.step_number, snapshot.snapshot_type);
+            files_synced += snapshot.files.len();
+            skipped_files += snapshot.skipped_files;
+
+            if existing_folders.iter().any(|item| item == &name) {
+                let existing_files = client
+                    .list_workspace_folder_files(codelab_id, &name)
+                    .await?;
+                let next_paths: std::collections::HashSet<&str> =
+                    snapshot.files.iter().map(|f| f.path.as_str()).collect();
+                let delete_files: Vec<String> = existing_files
+                    .into_iter()
+                    .filter(|path| !next_paths.contains(path.as_str()))
+                    .collect();
+                client
+                    .update_workspace_folder_files(
+                        codelab_id,
+                        &name,
+                        &UpdateWorkspaceFilesRequest {
+                            files: snapshot.files.clone(),
+                            delete_files: (!delete_files.is_empty()).then_some(delete_files),
+                            commit_message: None,
+                        },
+                    )
+                    .await?;
+            } else {
+                client
+                    .create_workspace_folder(
+                        codelab_id,
+                        snapshot.step_number,
+                        &snapshot.snapshot_type,
+                        snapshot.files.clone(),
+                    )
+                    .await?;
+                existing_folders.push(name.clone());
+            }
+            snapshot_names.push(name);
+        }
+    } else {
+        let mut existing_branches = client.list_workspace_branches(codelab_id).await?;
+        for snapshot in snapshots {
+            let name = format!("step-{}-{}", snapshot.step_number, snapshot.snapshot_type);
+            files_synced += snapshot.files.len();
+            skipped_files += snapshot.skipped_files;
+
+            if !existing_branches.iter().any(|item| item == &name) {
+                client
+                    .create_workspace_branch(
+                        codelab_id,
+                        snapshot.step_number,
+                        &snapshot.snapshot_type,
+                    )
+                    .await?;
+                existing_branches.push(name.clone());
+            }
+
+            let existing_files = client.list_workspace_files(codelab_id, &name).await?;
+            let next_paths: std::collections::HashSet<&str> =
+                snapshot.files.iter().map(|f| f.path.as_str()).collect();
+            let delete_files: Vec<String> = existing_files
+                .into_iter()
+                .filter(|path| !next_paths.contains(path.as_str()))
+                .collect();
+            client
+                .update_workspace_branch_files(
+                    codelab_id,
+                    &name,
+                    &UpdateWorkspaceFilesRequest {
+                        files: snapshot.files.clone(),
+                        delete_files: (!delete_files.is_empty()).then_some(delete_files),
+                        commit_message: Some(format!(
+                            "Sync step {} {}",
+                            snapshot.step_number, snapshot.snapshot_type
+                        )),
+                    },
+                )
+                .await?;
+            snapshot_names.push(name);
+        }
+    }
+
+    Ok(WorkspaceSyncSummary {
+        status: "ok".to_string(),
+        codelab_id: codelab_id.to_string(),
+        structure_type: structure_type.to_string(),
+        workspace_created,
+        snapshots_synced: snapshots.len(),
+        files_synced,
+        skipped_files,
+        snapshot_names,
+    })
+}
+
+async fn validate_codelab_manifest_bundle(
+    manifest_input: &Path,
+) -> Result<ManifestValidationReport> {
+    let manifest_path = resolve_manifest_path(manifest_input)?;
+    let loaded = load_codelab_manifest(&manifest_path).await?;
+    let mut warnings = Vec::new();
+
+    if let Some(guide_rel) = loaded.guide_markdown.as_deref() {
+        let guide_path = resolve_manifest_relative_path(&manifest_path, guide_rel);
+        let guide_content = tokio::fs::read_to_string(&guide_path)
+            .await
+            .with_context(|| format!("Failed to read guide_markdown {}", guide_path.display()))?;
+        if guide_content.trim().is_empty() {
+            warnings.push(format!("Guide file `{guide_rel}` is empty."));
+        }
+    }
+
+    if loaded.steps.is_empty() {
+        warnings.push("Manifest defines 0 steps.".to_string());
+    }
+    for step in &loaded.steps {
+        let step_path = resolve_manifest_relative_path(&manifest_path, &step.file);
+        let step_content = tokio::fs::read_to_string(&step_path)
+            .await
+            .with_context(|| {
+                format!(
+                    "Failed to read step `{}` file {}",
+                    step.title,
+                    step_path.display()
+                )
+            })?;
+        if step_content.trim().is_empty() {
+            warnings.push(format!("Step file `{}` is empty.", step.file));
+        }
+    }
+
+    for material in &loaded.materials {
+        match material.material_type.as_str() {
+            "file" => {
+                let rel = material.file.as_deref().unwrap_or_default();
+                let mat_path = resolve_manifest_relative_path(&manifest_path, rel);
+                if !mat_path.is_file() {
+                    bail!(
+                        "Material `{}` references missing file {}",
+                        material.title,
+                        mat_path.display()
+                    );
+                }
+            }
+            "link" => {
+                if let Some(url) = material.url.as_deref() {
+                    if url.contains("YOUR_ORG/") {
+                        warnings.push(format!(
+                            "Material `{}` URL still contains placeholder `YOUR_ORG/`: {url}",
+                            material.title
+                        ));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let workspace_summary = match plan_manifest_workspace_snapshots(&loaded, &manifest_path)? {
+        Some((structure_type, specs)) => {
+            let files: usize = specs.iter().map(|s| s.files.len()).sum();
+            let skipped_files: usize = specs.iter().map(|s| s.skipped_files).sum();
+            if skipped_files > 0 {
+                warnings.push(format!(
+                    "Workspace scan skipped {skipped_files} binary, symlink, or >2MiB files."
+                ));
+            }
+            Some(WorkspaceValidationSummary {
+                structure_type,
+                snapshots: specs.len(),
+                files,
+                skipped_files,
+            })
+        }
+        None => None,
+    };
+
+    Ok(ManifestValidationReport {
+        status: "ok".to_string(),
+        manifest: manifest_path,
+        title: loaded.title,
+        steps: loaded.steps.len(),
+        quizzes: loaded.quizzes.len(),
+        materials: loaded.materials.len(),
+        workspace: workspace_summary,
+        warnings,
+    })
+}
+
+pub(crate) async fn push_codelab_manifest(
+    client: &ApiClient,
+    options: &PushManifestOptions,
+) -> Result<PushManifestSummary> {
+    let manifest_path = resolve_manifest_path(&options.manifest)?;
+    let mut loaded = load_codelab_manifest(&manifest_path).await?;
+
+    let mut target_id = options.id.clone().or_else(|| loaded.id.clone());
+    if target_id.is_none() && options.upsert_by_title {
+        let existing = client.list_codelabs().await?;
+        let matches: Vec<String> = existing
+            .into_iter()
+            .filter(|c| c.title == loaded.title)
+            .map(|c| c.id)
+            .collect();
+        match matches.len() {
+            0 => {}
+            1 => {
+                target_id = Some(matches[0].clone());
+            }
+            _ => {
+                bail!(
+                    "Multiple codelabs match title `{}` ({}). Pass `--id <id>` explicitly.",
+                    loaded.title,
+                    matches.join(", ")
+                );
+            }
+        }
+    }
+
+    let create_payload = create_codelab_payload_from_manifest(&loaded, &manifest_path).await?;
+    let steps_payload = create_steps_payload_from_manifest(&loaded, &manifest_path).await?;
+
+    for material in &loaded.materials {
+        if material.material_type == "file" {
+            let rel = material
+                .file
+                .as_deref()
+                .ok_or_else(|| anyhow!("File material `{}` is missing `file`", material.title))?;
+            let source_path = resolve_manifest_relative_path(&manifest_path, rel);
+            if !source_path.is_file() {
+                bail!(
+                    "File material `{}` references missing file {}",
+                    material.title,
+                    source_path.display()
+                );
+            }
+        }
+    }
+
+    let workspace_plan = if options.skip_workspace {
+        None
+    } else {
+        plan_manifest_workspace_snapshots(&loaded, &manifest_path)?
+    };
+    let workspace_snapshots = workspace_plan
+        .as_ref()
+        .map(|(_, specs)| specs.len())
+        .unwrap_or(0);
+
+    if options.dry_run {
+        let operation = if target_id.is_some() {
+            "update"
+        } else {
+            "create"
+        };
+        return Ok(PushManifestSummary {
+            status: "dry_run".to_string(),
+            dry_run: true,
+            operation: operation.to_string(),
+            codelab_id: target_id,
+            manifest: manifest_path,
+            steps: steps_payload.steps.len(),
+            quizzes: loaded.quizzes.len(),
+            materials: loaded.materials.len(),
+            workspace_synced: false,
+            workspace_snapshots,
+            wrote_id: false,
+        });
+    }
+
+    let (codelab, operation) = match target_id.as_deref() {
+        Some(codelab_id) => (
+            client.update_codelab(codelab_id, &create_payload).await?,
+            "updated",
+        ),
+        None => (client.create_codelab(&create_payload).await?, "created"),
+    };
+    client.push_steps(&codelab.id, &steps_payload).await?;
+    sync_manifest_quizzes(client, &codelab.id, &loaded.quizzes).await?;
+    sync_manifest_materials(client, &codelab.id, &loaded.materials, &manifest_path).await?;
+
+    let workspace_synced = if let Some((structure_type, specs)) = &workspace_plan {
+        sync_workspace_snapshots(client, &codelab.id, structure_type, specs).await?;
+        true
+    } else {
+        false
+    };
+
+    let mut wrote_id = false;
+    if options.write_id && loaded.id.as_deref() != Some(codelab.id.as_str()) {
+        loaded.id = Some(codelab.id.clone());
+        write_codelab_manifest(&manifest_path, &loaded).await?;
+        wrote_id = true;
+    }
+
+    Ok(PushManifestSummary {
+        status: "ok".to_string(),
+        dry_run: false,
+        operation: operation.to_string(),
+        codelab_id: Some(codelab.id),
+        manifest: manifest_path,
+        steps: steps_payload.steps.len(),
+        quizzes: loaded.quizzes.len(),
+        materials: loaded.materials.len(),
+        workspace_synced,
+        workspace_snapshots,
+        wrote_id,
+    })
+}
+
+async fn fetch_codelab_status(
+    client: &ApiClient,
+    codelab_id: &str,
+) -> Result<CodelabStatusSummary> {
+    let (codelab, steps) = client.get_codelab(codelab_id).await?;
+    let attendees = client.get_attendees(codelab_id).await?;
+    let help_requests = client.get_help_requests(codelab_id).await?;
+    let submissions = client.get_submissions(codelab_id).await?;
+    let feedback = client.get_feedback(codelab_id).await?;
+    let materials = client.get_materials(codelab_id).await?;
+    let quizzes = client.get_quizzes(codelab_id).await?;
+    let workspace_structure = client
+        .workspace_info(codelab_id)
+        .await
+        .ok()
+        .map(|info| info.structure_type);
+
+    let attendees_total = attendees.len();
+    let attendees_completed = attendees.iter().filter(|a| a.is_completed != 0).count();
+    let completion_rate_pct = if attendees_total > 0 {
+        (attendees_completed as f64 / attendees_total as f64) * 100.0
+    } else {
+        0.0
+    };
+    let help_requests_open = help_requests.iter().filter(|h| h.status == "open").count();
+    let help_requests_resolved = help_requests.len().saturating_sub(help_requests_open);
+
+    let difficulty_scores: Vec<f64> = feedback
+        .iter()
+        .filter_map(|f| f.difficulty.trim().parse::<f64>().ok())
+        .collect();
+    let avg_difficulty = (!difficulty_scores.is_empty())
+        .then(|| difficulty_scores.iter().sum::<f64>() / difficulty_scores.len() as f64);
+
+    let satisfaction_scores: Vec<f64> = feedback
+        .iter()
+        .filter_map(|f| f.satisfaction.trim().parse::<f64>().ok())
+        .collect();
+    let avg_satisfaction = (!satisfaction_scores.is_empty())
+        .then(|| satisfaction_scores.iter().sum::<f64>() / satisfaction_scores.len() as f64);
+
+    Ok(CodelabStatusSummary {
+        codelab_id: codelab.id,
+        title: codelab.title,
+        is_public: codelab.is_public != 0,
+        steps_total: steps.len(),
+        attendees_total,
+        attendees_completed,
+        completion_rate_pct,
+        help_requests_open,
+        help_requests_resolved,
+        submissions_total: submissions.len(),
+        quizzes_total: quizzes.len(),
+        materials_total: materials.len(),
+        feedback_total: feedback.len(),
+        avg_difficulty,
+        avg_satisfaction,
+        workspace_structure,
+    })
+}
+
 async fn run_backup_command(
     global: &GlobalOptions,
     client: &ApiClient,
@@ -2127,10 +3023,16 @@ async fn run_workspace_command(
             codelab_id,
             structure_type,
             files_json,
+            dir,
+            exclude,
         } => {
-            let workspace_files = match files_json {
-                Some(path) => Some(load_workspace_files(&path).await?),
-                None => None,
+            let workspace_files = match (files_json, dir) {
+                (Some(path), None) => Some(load_workspace_files(&path).await?),
+                (None, Some(dir_path)) => {
+                    Some(load_workspace_files_from_dir(&dir_path, &exclude)?.files)
+                }
+                (None, None) => None,
+                (Some(_), Some(_)) => bail!("Use either --files-json or --dir, not both."),
             };
             let info = client
                 .create_workspace(&CreateCodeServerRequest {
@@ -2242,12 +3144,27 @@ async fn run_workspace_command(
             codelab_id,
             branch,
             files_json,
+            dir,
+            exclude,
             delete_json,
             commit_message,
         } => {
-            let payload =
-                load_workspace_update_request(&files_json, delete_json.as_deref(), commit_message)
-                    .await?;
+            let payload = match (files_json, dir) {
+                (Some(path), None) => {
+                    load_workspace_update_request(&path, delete_json.as_deref(), commit_message)
+                        .await?
+                }
+                (None, Some(dir_path)) => {
+                    load_workspace_update_from_dir(
+                        &dir_path,
+                        &exclude,
+                        delete_json.as_deref(),
+                        commit_message,
+                    )
+                    .await?
+                }
+                _ => bail!("Specify exactly one of --files-json or --dir."),
+            };
             client
                 .update_workspace_branch_files(&codelab_id, &branch, &payload)
                 .await?;
@@ -2289,8 +3206,14 @@ async fn run_workspace_command(
             step_number,
             folder_type,
             files_json,
+            dir,
+            exclude,
         } => {
-            let files = load_workspace_files(&files_json).await?;
+            let files = match (files_json, dir) {
+                (Some(path), None) => load_workspace_files(&path).await?,
+                (None, Some(dir_path)) => load_workspace_files_from_dir(&dir_path, &exclude)?.files,
+                _ => bail!("Specify exactly one of --files-json or --dir."),
+            };
             client
                 .create_workspace_folder(&codelab_id, step_number, &folder_type, files)
                 .await?;
@@ -2339,10 +3262,25 @@ async fn run_workspace_command(
             codelab_id,
             folder,
             files_json,
+            dir,
+            exclude,
             delete_json,
         } => {
-            let payload =
-                load_workspace_update_request(&files_json, delete_json.as_deref(), None).await?;
+            let payload = match (files_json, dir) {
+                (Some(path), None) => {
+                    load_workspace_update_request(&path, delete_json.as_deref(), None).await?
+                }
+                (None, Some(dir_path)) => {
+                    load_workspace_update_from_dir(
+                        &dir_path,
+                        &exclude,
+                        delete_json.as_deref(),
+                        None,
+                    )
+                    .await?
+                }
+                _ => bail!("Specify exactly one of --files-json or --dir."),
+            };
             client
                 .update_workspace_folder_files(&codelab_id, &folder, &payload)
                 .await?;
@@ -2366,6 +3304,52 @@ async fn run_workspace_command(
                         .map(|items| items.len())
                         .unwrap_or(0)
                 );
+            }
+        }
+        WorkspaceCommand::SyncDir {
+            codelab_id,
+            structure_type,
+            starter_dir,
+            final_dir,
+            step_number,
+            final_step_number,
+            exclude,
+        } => {
+            let mut snapshots = Vec::new();
+            if let Some(starter) = starter_dir {
+                let scan = load_workspace_files_from_dir(&starter, &exclude)?;
+                snapshots.push(WorkspaceSnapshotSpec {
+                    step_number,
+                    snapshot_type: "start".to_string(),
+                    files: scan.files,
+                    skipped_files: scan.skipped_files,
+                });
+            }
+            if let Some(final_path) = final_dir {
+                let scan = load_workspace_files_from_dir(&final_path, &exclude)?;
+                snapshots.push(WorkspaceSnapshotSpec {
+                    step_number: final_step_number.unwrap_or(step_number),
+                    snapshot_type: "end".to_string(),
+                    files: scan.files,
+                    skipped_files: scan.skipped_files,
+                });
+            }
+            let summary =
+                sync_workspace_snapshots(client, &codelab_id, &structure_type, &snapshots).await?;
+            if global.json {
+                print_json(&summary)?;
+            } else {
+                println!(
+                    "Synced workspace for {} ({}, {} snapshots, {} files, {} skipped)",
+                    codelab_id,
+                    summary.structure_type,
+                    summary.snapshots_synced,
+                    summary.files_synced,
+                    summary.skipped_files
+                );
+                for snap in &summary.snapshot_names {
+                    println!("- {snap}");
+                }
             }
         }
     }
@@ -6181,7 +7165,17 @@ fn parse_codelab(args: &mut Args) -> Result<CodelabCommand> {
             )?),
         }),
         "pull" => parse_codelab_pull(args),
+        "validate" => Ok(CodelabCommand::Validate {
+            manifest: PathBuf::from(parse_required_string_flag(
+                args,
+                "--manifest",
+                "codelab validate",
+            )?),
+        }),
         "push" => parse_codelab_push(args),
+        "status" => Ok(CodelabCommand::Status {
+            id: parse_required_string_flag(args, "--id", "codelab status")?,
+        }),
         "push-steps" => parse_push_steps(args),
         _ => Err(help_error("codelab")),
     }
@@ -6339,11 +7333,19 @@ fn parse_codelab_pull(args: &mut Args) -> Result<CodelabCommand> {
 fn parse_codelab_push(args: &mut Args) -> Result<CodelabCommand> {
     let mut manifest = None;
     let mut id = None;
+    let mut upsert_by_title = false;
+    let mut write_id = false;
+    let mut dry_run = false;
+    let mut skip_workspace = false;
 
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--manifest" => manifest = Some(PathBuf::from(args.next_required("--manifest")?)),
             "--id" => id = Some(args.next_required("--id")?),
+            "--upsert-by-title" => upsert_by_title = true,
+            "--write-id" => write_id = true,
+            "--dry-run" => dry_run = true,
+            "--skip-workspace" => skip_workspace = true,
             "-h" | "--help" => return Err(help_error("codelab push")),
             other => bail!("Unknown codelab push option: {other}"),
         }
@@ -6352,6 +7354,10 @@ fn parse_codelab_push(args: &mut Args) -> Result<CodelabCommand> {
     Ok(CodelabCommand::Push {
         manifest: manifest.ok_or_else(|| anyhow!("Missing --manifest"))?,
         id,
+        upsert_by_title,
+        write_id,
+        dry_run,
+        skip_workspace,
     })
 }
 
@@ -6447,6 +7453,8 @@ fn parse_workspace(args: &mut Args) -> Result<WorkspaceCommand> {
             let mut codelab_id = None;
             let mut structure_type = None;
             let mut files_json = None;
+            let mut dir = None;
+            let mut exclude = Vec::new();
 
             while let Some(arg) = args.next() {
                 match arg.as_str() {
@@ -6457,15 +7465,23 @@ fn parse_workspace(args: &mut Args) -> Result<WorkspaceCommand> {
                     "--files-json" => {
                         files_json = Some(PathBuf::from(args.next_required("--files-json")?))
                     }
+                    "--dir" => dir = Some(PathBuf::from(args.next_required("--dir")?)),
+                    "--exclude" => exclude.push(args.next_required("--exclude")?),
                     "-h" | "--help" => return Err(help_error("workspace create")),
                     other => bail!("Unknown workspace create option: {other}"),
                 }
+            }
+
+            if files_json.is_some() && dir.is_some() {
+                bail!("Specify either --files-json or --dir, not both.");
             }
 
             Ok(WorkspaceCommand::Create {
                 codelab_id: codelab_id.ok_or_else(|| anyhow!("Missing --codelab-id"))?,
                 structure_type,
                 files_json,
+                dir,
+                exclude,
             })
         }
         "info" => Ok(WorkspaceCommand::Info {
@@ -6564,6 +7580,8 @@ fn parse_workspace(args: &mut Args) -> Result<WorkspaceCommand> {
             let mut codelab_id = None;
             let mut branch = None;
             let mut files_json = None;
+            let mut dir = None;
+            let mut exclude = Vec::new();
             let mut delete_json = None;
             let mut commit_message = None;
 
@@ -6574,6 +7592,8 @@ fn parse_workspace(args: &mut Args) -> Result<WorkspaceCommand> {
                     "--files-json" => {
                         files_json = Some(PathBuf::from(args.next_required("--files-json")?))
                     }
+                    "--dir" => dir = Some(PathBuf::from(args.next_required("--dir")?)),
+                    "--exclude" => exclude.push(args.next_required("--exclude")?),
                     "--delete-json" => {
                         delete_json = Some(PathBuf::from(args.next_required("--delete-json")?))
                     }
@@ -6585,10 +7605,18 @@ fn parse_workspace(args: &mut Args) -> Result<WorkspaceCommand> {
                 }
             }
 
+            match (&files_json, &dir) {
+                (Some(_), Some(_)) => bail!("Specify either --files-json or --dir, not both."),
+                (None, None) => bail!("Missing --files-json or --dir"),
+                _ => {}
+            }
+
             Ok(WorkspaceCommand::BranchUpdate {
                 codelab_id: codelab_id.ok_or_else(|| anyhow!("Missing --codelab-id"))?,
                 branch: branch.ok_or_else(|| anyhow!("Missing --branch"))?,
-                files_json: files_json.ok_or_else(|| anyhow!("Missing --files-json"))?,
+                files_json,
+                dir,
+                exclude,
                 delete_json,
                 commit_message,
             })
@@ -6601,6 +7629,8 @@ fn parse_workspace(args: &mut Args) -> Result<WorkspaceCommand> {
             let mut step_number = None;
             let mut folder_type = "start".to_string();
             let mut files_json = None;
+            let mut dir = None;
+            let mut exclude = Vec::new();
 
             while let Some(arg) = args.next() {
                 match arg.as_str() {
@@ -6615,16 +7645,26 @@ fn parse_workspace(args: &mut Args) -> Result<WorkspaceCommand> {
                     "--files-json" => {
                         files_json = Some(PathBuf::from(args.next_required("--files-json")?))
                     }
+                    "--dir" => dir = Some(PathBuf::from(args.next_required("--dir")?)),
+                    "--exclude" => exclude.push(args.next_required("--exclude")?),
                     "-h" | "--help" => return Err(help_error("workspace folder-create")),
                     other => bail!("Unknown workspace folder-create option: {other}"),
                 }
+            }
+
+            match (&files_json, &dir) {
+                (Some(_), Some(_)) => bail!("Specify either --files-json or --dir, not both."),
+                (None, None) => bail!("Missing --files-json or --dir"),
+                _ => {}
             }
 
             Ok(WorkspaceCommand::FolderCreate {
                 codelab_id: codelab_id.ok_or_else(|| anyhow!("Missing --codelab-id"))?,
                 step_number: step_number.ok_or_else(|| anyhow!("Missing --step-number"))?,
                 folder_type,
-                files_json: files_json.ok_or_else(|| anyhow!("Missing --files-json"))?,
+                files_json,
+                dir,
+                exclude,
             })
         }
         "folder-files" => {
@@ -6670,6 +7710,8 @@ fn parse_workspace(args: &mut Args) -> Result<WorkspaceCommand> {
             let mut codelab_id = None;
             let mut folder = None;
             let mut files_json = None;
+            let mut dir = None;
+            let mut exclude = Vec::new();
             let mut delete_json = None;
 
             while let Some(arg) = args.next() {
@@ -6679,6 +7721,8 @@ fn parse_workspace(args: &mut Args) -> Result<WorkspaceCommand> {
                     "--files-json" => {
                         files_json = Some(PathBuf::from(args.next_required("--files-json")?))
                     }
+                    "--dir" => dir = Some(PathBuf::from(args.next_required("--dir")?)),
+                    "--exclude" => exclude.push(args.next_required("--exclude")?),
                     "--delete-json" => {
                         delete_json = Some(PathBuf::from(args.next_required("--delete-json")?))
                     }
@@ -6687,11 +7731,78 @@ fn parse_workspace(args: &mut Args) -> Result<WorkspaceCommand> {
                 }
             }
 
+            match (&files_json, &dir) {
+                (Some(_), Some(_)) => bail!("Specify either --files-json or --dir, not both."),
+                (None, None) => bail!("Missing --files-json or --dir"),
+                _ => {}
+            }
+
             Ok(WorkspaceCommand::FolderUpdate {
                 codelab_id: codelab_id.ok_or_else(|| anyhow!("Missing --codelab-id"))?,
                 folder: folder.ok_or_else(|| anyhow!("Missing --folder"))?,
-                files_json: files_json.ok_or_else(|| anyhow!("Missing --files-json"))?,
+                files_json,
+                dir,
+                exclude,
                 delete_json,
+            })
+        }
+        "sync-dir" => {
+            let mut codelab_id = None;
+            let mut structure_type = "folder".to_string();
+            let mut starter_dir = None;
+            let mut final_dir = None;
+            let mut step_number = 1;
+            let mut final_step_number = None;
+            let mut exclude = Vec::new();
+
+            while let Some(arg) = args.next() {
+                match arg.as_str() {
+                    "--codelab-id" => codelab_id = Some(args.next_required("--codelab-id")?),
+                    "--structure-type" => {
+                        structure_type = args.next_required("--structure-type")?
+                    }
+                    "--starter-dir" => {
+                        starter_dir = Some(PathBuf::from(args.next_required("--starter-dir")?))
+                    }
+                    "--final-dir" => {
+                        final_dir = Some(PathBuf::from(args.next_required("--final-dir")?))
+                    }
+                    "--step-number" => {
+                        let value = args.next_required("--step-number")?;
+                        step_number = value
+                            .parse::<i32>()
+                            .with_context(|| format!("Invalid value for --step-number: {value}"))?;
+                    }
+                    "--final-step-number" => {
+                        let value = args.next_required("--final-step-number")?;
+                        final_step_number = Some(value.parse::<i32>().with_context(|| {
+                            format!("Invalid value for --final-step-number: {value}")
+                        })?);
+                    }
+                    "--exclude" => exclude.push(args.next_required("--exclude")?),
+                    "-h" | "--help" => return Err(help_error("workspace sync-dir")),
+                    other => bail!("Unknown workspace sync-dir option: {other}"),
+                }
+            }
+
+            if structure_type != "folder" && structure_type != "branch" {
+                bail!("Invalid --structure-type `{structure_type}`. Use `folder` or `branch`.");
+            }
+            if step_number < 1 || final_step_number.is_some_and(|n| n < 1) {
+                bail!("Step numbers must be >= 1.");
+            }
+            if starter_dir.is_none() && final_dir.is_none() {
+                bail!("Specify at least one of --starter-dir or --final-dir.");
+            }
+
+            Ok(WorkspaceCommand::SyncDir {
+                codelab_id: codelab_id.ok_or_else(|| anyhow!("Missing --codelab-id"))?,
+                structure_type,
+                starter_dir,
+                final_dir,
+                step_number,
+                final_step_number,
+                exclude,
             })
         }
         _ => Err(help_error("workspace")),
@@ -7283,13 +8394,15 @@ fn command_help_lines() -> &'static [&'static str] {
         "codelab export --id <id> [--output <path>]",
         "codelab import --file <zip>",
         "codelab pull --id <id> [--output <dir>] [--format <yaml|json>]",
-        "codelab push --manifest <path> [--id <id>]",
+        "codelab validate --manifest <path>",
+        "codelab push --manifest <path> [--id <id>] [--upsert-by-title] [--write-id] [--dry-run] [--skip-workspace]",
+        "codelab status --id <id>",
         "codelab push-steps --id <id> --file <json>",
         "backup export [--output <path>]",
         "backup inspect --file <zip>",
         "backup restore --file <zip>",
         "audit logs [--limit <n>] [--offset <n>] [--action <name>] [--codelab-id <id>]",
-        "workspace create --codelab-id <id> [--structure-type <branch|folder>] [--files-json <path>]",
+        "workspace create --codelab-id <id> [--structure-type <branch|folder>] [--files-json <path> | --dir <path>] [--exclude <pattern>...]",
         "workspace info --codelab-id <id>",
         "workspace download --codelab-id <id> [--output <path>]",
         "workspace delete --codelab-id <id>",
@@ -7297,12 +8410,13 @@ fn command_help_lines() -> &'static [&'static str] {
         "workspace branch-create --codelab-id <id> --step-number <n> [--branch-type <start|end>]",
         "workspace branch-files --codelab-id <id> --branch <name>",
         "workspace branch-read --codelab-id <id> --branch <name> --file <path>",
-        "workspace branch-update --codelab-id <id> --branch <name> --files-json <path> [--delete-json <path>] [--commit-message <message>]",
+        "workspace branch-update --codelab-id <id> --branch <name> (--files-json <path> | --dir <path>) [--exclude <pattern>...] [--delete-json <path>] [--commit-message <message>]",
         "workspace folders --codelab-id <id>",
-        "workspace folder-create --codelab-id <id> --step-number <n> --files-json <path> [--folder-type <start|end>]",
+        "workspace folder-create --codelab-id <id> --step-number <n> (--files-json <path> | --dir <path>) [--folder-type <start|end>] [--exclude <pattern>...]",
         "workspace folder-files --codelab-id <id> --folder <name>",
         "workspace folder-read --codelab-id <id> --folder <name> --file <path>",
-        "workspace folder-update --codelab-id <id> --folder <name> --files-json <path> [--delete-json <path>]",
+        "workspace folder-update --codelab-id <id> --folder <name> (--files-json <path> | --dir <path>) [--exclude <pattern>...] [--delete-json <path>]",
+        "workspace sync-dir --codelab-id <id> [--structure-type <folder|branch>] [--starter-dir <path>] [--final-dir <path>] [--step-number <n>] [--final-step-number <n>] [--exclude <pattern>...]",
         "attendee join --codelab-id <id> --name <name> --code <code> [--email <email>]",
         "attendee list --codelab-id <id>",
         "attendee complete --codelab-id <id>",
@@ -7648,5 +8762,366 @@ mod tests {
     fn normalize_manifest_relative_path_uses_forward_slashes() {
         let path = Path::new("steps").join("01_setup.md");
         assert_eq!(normalize_manifest_relative_path(&path), "steps/01_setup.md");
+    }
+
+    #[tokio::test]
+    async fn load_and_validate_minimal_manifest_with_workspace_and_duration() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        fs::create_dir_all(dir.path().join("steps")).expect("steps dir");
+        fs::create_dir_all(dir.path().join("starter/src")).expect("starter dir");
+        fs::create_dir_all(dir.path().join("final/src")).expect("final dir");
+        fs::write(dir.path().join("guide.md"), "# Guide\n").expect("write guide");
+        fs::write(dir.path().join("steps/step_01.md"), "# Step 1\n").expect("write step");
+        fs::write(dir.path().join("starter/src/main.py"), "print('hi')\n").expect("write starter");
+        fs::write(dir.path().join("final/src/main.py"), "print('done')\n").expect("write final");
+
+        let manifest_path = dir.path().join("codelab.yaml");
+        fs::write(
+            &manifest_path,
+            r#"version: 1
+title: "Harness Test"
+description: "Minimal manifest with workspace"
+author: "Facilitator"
+guide_markdown: "guide.md"
+steps:
+  - title: "Step 1"
+    file: "steps/step_01.md"
+    duration: 15
+workspace:
+  structure_type: "folder"
+  starter_dir: "starter"
+  final_dir: "final"
+"#,
+        )
+        .expect("write manifest");
+
+        let report = validate_codelab_manifest_bundle(&manifest_path)
+            .await
+            .expect("validate manifest");
+        assert_eq!(report.title, "Harness Test");
+        assert_eq!(report.steps, 1);
+        let ws = report.workspace.expect("workspace summary");
+        assert_eq!(ws.structure_type, "folder");
+        assert_eq!(ws.snapshots, 2);
+        assert_eq!(ws.files, 2);
+
+        let loaded = load_codelab_manifest(&manifest_path)
+            .await
+            .expect("load manifest");
+        assert!(loaded.is_public);
+        assert!(!loaded.quiz_enabled);
+        assert_eq!(loaded.steps[0].duration, Some(15));
+    }
+
+    #[tokio::test]
+    async fn validate_manifest_fails_on_missing_step_file() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let manifest_path = dir.path().join("codelab.yaml");
+        fs::write(
+            &manifest_path,
+            r#"version: 1
+title: "Broken"
+description: "Missing step file"
+author: "Facilitator"
+steps:
+  - title: "Step 1"
+    file: "steps/missing.md"
+"#,
+        )
+        .expect("write manifest");
+
+        let err = validate_codelab_manifest_bundle(&manifest_path)
+            .await
+            .expect_err("missing step file should fail");
+        assert!(err.to_string().contains("missing.md"));
+    }
+
+    #[test]
+    fn load_workspace_files_from_dir_applies_excludes_and_skips_binary() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        fs::create_dir_all(dir.path().join("src")).expect("src");
+        fs::create_dir_all(dir.path().join("node_modules/pkg")).expect("node_modules");
+        fs::create_dir_all(dir.path().join(".git")).expect(".git");
+        fs::write(dir.path().join("src/app.ts"), "export const x = 1;\n").expect("app.ts");
+        fs::write(dir.path().join("README.md"), "# Hello\n").expect("readme");
+        fs::write(dir.path().join(".env"), "SECRET=123\n").expect(".env");
+        fs::write(dir.path().join("node_modules/pkg/index.js"), "ignored\n").expect("ignored");
+        fs::write(dir.path().join(".git/HEAD"), "ref: refs/heads/main\n").expect("git head");
+        fs::write(dir.path().join("src/custom.log"), "ignored log\n").expect("custom log");
+        fs::write(dir.path().join("src/image.bin"), [0xff, 0x00, 0xfe, 0x80]).expect("binary");
+
+        let scan = load_workspace_files_from_dir(dir.path(), &["*.log".to_string()])
+            .expect("scan directory");
+        let paths: Vec<&str> = scan.files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(paths, vec!["README.md", "src/app.ts"]);
+        assert_eq!(scan.skipped_files, 1);
+    }
+
+    #[test]
+    fn parse_new_codelab_and_workspace_subcommands() {
+        let mut validate_args = Args::new(vec![
+            "validate".to_string(),
+            "--manifest".to_string(),
+            "output/open-codelabs".to_string(),
+        ]);
+        match parse_codelab(&mut validate_args).expect("parse codelab validate") {
+            CodelabCommand::Validate { manifest } => {
+                assert_eq!(manifest, PathBuf::from("output/open-codelabs"));
+            }
+            other => panic!("unexpected command: {other:?}"),
+        }
+
+        let mut push_args = Args::new(vec![
+            "push".to_string(),
+            "--manifest".to_string(),
+            "codelab.yaml".to_string(),
+            "--upsert-by-title".to_string(),
+            "--write-id".to_string(),
+            "--dry-run".to_string(),
+            "--skip-workspace".to_string(),
+        ]);
+        match parse_codelab(&mut push_args).expect("parse codelab push") {
+            CodelabCommand::Push {
+                manifest,
+                id,
+                upsert_by_title,
+                write_id,
+                dry_run,
+                skip_workspace,
+            } => {
+                assert_eq!(manifest, PathBuf::from("codelab.yaml"));
+                assert!(id.is_none());
+                assert!(upsert_by_title);
+                assert!(write_id);
+                assert!(dry_run);
+                assert!(skip_workspace);
+            }
+            other => panic!("unexpected command: {other:?}"),
+        }
+
+        let mut status_args = Args::new(vec![
+            "status".to_string(),
+            "--id".to_string(),
+            "lab-1".to_string(),
+        ]);
+        match parse_codelab(&mut status_args).expect("parse codelab status") {
+            CodelabCommand::Status { id } => assert_eq!(id, "lab-1"),
+            other => panic!("unexpected command: {other:?}"),
+        }
+
+        let mut sync_args = Args::new(vec![
+            "sync-dir".to_string(),
+            "--codelab-id".to_string(),
+            "lab-1".to_string(),
+            "--structure-type".to_string(),
+            "folder".to_string(),
+            "--starter-dir".to_string(),
+            "workshop/01_starter".to_string(),
+            "--final-dir".to_string(),
+            "workshop/02_final".to_string(),
+            "--final-step-number".to_string(),
+            "3".to_string(),
+            "--exclude".to_string(),
+            "*.tmp".to_string(),
+        ]);
+        match parse_workspace(&mut sync_args).expect("parse workspace sync-dir") {
+            WorkspaceCommand::SyncDir {
+                codelab_id,
+                structure_type,
+                starter_dir,
+                final_dir,
+                step_number,
+                final_step_number,
+                exclude,
+            } => {
+                assert_eq!(codelab_id, "lab-1");
+                assert_eq!(structure_type, "folder");
+                assert_eq!(starter_dir, Some(PathBuf::from("workshop/01_starter")));
+                assert_eq!(final_dir, Some(PathBuf::from("workshop/02_final")));
+                assert_eq!(step_number, 1);
+                assert_eq!(final_step_number, Some(3));
+                assert_eq!(exclude, vec!["*.tmp".to_string()]);
+            }
+            other => panic!("unexpected command: {other:?}"),
+        }
+
+        let mut conflict_args = Args::new(vec![
+            "create".to_string(),
+            "--codelab-id".to_string(),
+            "lab-1".to_string(),
+            "--files-json".to_string(),
+            "files.json".to_string(),
+            "--dir".to_string(),
+            "./starter".to_string(),
+        ]);
+        assert!(parse_workspace(&mut conflict_args).is_err());
+    }
+
+    #[tokio::test]
+    async fn push_codelab_manifest_supports_dry_run_write_id_upsert_and_workspace_sync() {
+        let listener = match tokio::net::TcpListener::bind("127.0.0.1:0").await {
+            Ok(listener) => listener,
+            Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => return,
+            Err(err) => panic!("bind listener: {err}"),
+        };
+        let addr = listener.local_addr().expect("local addr");
+
+        let workspace_dir = tempfile::tempdir().expect("workspace dir");
+        std::env::set_var("WORKSPACE_BASE", workspace_dir.path());
+
+        sqlx::any::install_default_drivers();
+        let pool = sqlx::any::AnyPoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:?cache=shared")
+            .await
+            .expect("sqlite pool");
+        crate::infrastructure::run_migrations(&pool, crate::DbKind::Sqlite)
+            .await
+            .expect("migrations");
+
+        let state = std::sync::Arc::new(crate::AppState::new(
+            pool,
+            crate::DbKind::Sqlite,
+            "admin".to_string(),
+            "admin123".to_string(),
+            false,
+        ));
+        let app = crate::create_router(state);
+        let server_handle = tokio::spawn(async move {
+            let _ = axum::serve(
+                listener,
+                app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+            )
+            .await;
+        });
+
+        let base_url = format!("http://{addr}");
+        let unauth_client = ApiClient::new(&base_url, None).expect("unauth client");
+        let session = unauth_client
+            .login_admin("admin", "admin123")
+            .await
+            .expect("login admin");
+        let client = ApiClient::new(&base_url, Some(session)).expect("auth client");
+
+        let bundle_dir = tempfile::tempdir().expect("bundle dir");
+        fs::create_dir_all(bundle_dir.path().join("steps")).expect("steps dir");
+        fs::create_dir_all(bundle_dir.path().join("starter")).expect("starter dir");
+        fs::create_dir_all(bundle_dir.path().join("final")).expect("final dir");
+        fs::write(bundle_dir.path().join("guide.md"), "# Guide\n").expect("guide");
+        fs::write(bundle_dir.path().join("steps/step_01.md"), "# Lab 1\n").expect("step1");
+        fs::write(bundle_dir.path().join("steps/step_02.md"), "# Lab 2\n").expect("step2");
+        fs::write(
+            bundle_dir.path().join("starter/main.py"),
+            "print('start')\n",
+        )
+        .expect("start");
+        fs::write(bundle_dir.path().join("starter/old.py"), "print('old')\n").expect("old");
+        fs::write(bundle_dir.path().join("final/main.py"), "print('end')\n").expect("end");
+
+        let manifest_path = bundle_dir.path().join("codelab.yaml");
+        let yaml_body = r#"version: 1
+title: "Harness E2E Lab"
+description: "E2E manifest push"
+author: "Facilitator"
+guide_markdown: "guide.md"
+steps:
+  - title: "Lab 1"
+    file: "steps/step_01.md"
+    duration: 10
+  - title: "Lab 2"
+    file: "steps/step_02.md"
+    duration: 20
+workspace:
+  structure_type: "folder"
+  starter_dir: "starter"
+  final_dir: "final"
+"#;
+        fs::write(&manifest_path, yaml_body).expect("write manifest");
+
+        // 1. Dry-run should not create anything on server
+        let dry = push_codelab_manifest(
+            &client,
+            &PushManifestOptions {
+                manifest: manifest_path.clone(),
+                id: None,
+                upsert_by_title: true,
+                write_id: true,
+                dry_run: true,
+                skip_workspace: false,
+            },
+        )
+        .await
+        .expect("dry run");
+        assert!(dry.dry_run);
+        assert_eq!(dry.operation, "create");
+        assert_eq!(dry.workspace_snapshots, 2);
+        assert!(client.list_codelabs().await.expect("list").is_empty());
+
+        // 2. Real push with --write-id creates codelab, syncs workspace folders, and writes ID back
+        let created = push_codelab_manifest(
+            &client,
+            &PushManifestOptions {
+                manifest: manifest_path.clone(),
+                id: None,
+                upsert_by_title: true,
+                write_id: true,
+                dry_run: false,
+                skip_workspace: false,
+            },
+        )
+        .await
+        .expect("push create");
+        assert_eq!(created.operation, "created");
+        assert!(created.workspace_synced);
+        assert!(created.wrote_id);
+        let codelab_id = created.codelab_id.clone().expect("codelab id");
+
+        let reloaded = load_codelab_manifest(&manifest_path)
+            .await
+            .expect("reload manifest");
+        assert_eq!(reloaded.id.as_deref(), Some(codelab_id.as_str()));
+        assert_eq!(reloaded.steps[0].duration, Some(10));
+
+        let folders = client
+            .list_workspace_folders(&codelab_id)
+            .await
+            .expect("folders");
+        assert_eq!(folders, vec!["step-1-start", "step-2-end"]);
+
+        // 3. Remove starter/old.py and clear id in manifest, then re-push with --upsert-by-title
+        fs::remove_file(bundle_dir.path().join("starter/old.py")).expect("remove old.py");
+        fs::write(&manifest_path, yaml_body).expect("rewrite manifest without id");
+
+        let updated = push_codelab_manifest(
+            &client,
+            &PushManifestOptions {
+                manifest: manifest_path.clone(),
+                id: None,
+                upsert_by_title: true,
+                write_id: false,
+                dry_run: false,
+                skip_workspace: false,
+            },
+        )
+        .await
+        .expect("push upsert");
+        assert_eq!(updated.operation, "updated");
+        assert_eq!(updated.codelab_id.as_deref(), Some(codelab_id.as_str()));
+        assert_eq!(client.list_codelabs().await.expect("list").len(), 1);
+
+        let start_files = client
+            .list_workspace_folder_files(&codelab_id, "step-1-start")
+            .await
+            .expect("start files");
+        assert_eq!(start_files, vec!["main.py"]);
+
+        let status = fetch_codelab_status(&client, &codelab_id)
+            .await
+            .expect("status");
+        assert_eq!(status.steps_total, 2);
+        assert_eq!(status.workspace_structure.as_deref(), Some("folder"));
+
+        server_handle.abort();
+        std::env::remove_var("WORKSPACE_BASE");
     }
 }

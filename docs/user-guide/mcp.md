@@ -18,7 +18,7 @@ oc auth login
 ```
 
 - 읽기 전용 public codelab만 다룰 거면 `oc auth login` 없이도 일부 도구와 리소스는 동작할 수 있습니다.
-- `create_codelab`, `update_codelab`, `copy_codelab`, `delete_codelab`, `replace_codelab_steps`, material/quiz/workspace 계열 도구, `list_attendees`, `list_help_requests`, `resolve_help_request`는 관리자 세션이 필요합니다.
+- `create_codelab`, `update_codelab`, `copy_codelab`, `delete_codelab`, `replace_codelab_steps`, `push_codelab`, material/quiz/workspace 계열 도구, `list_attendees`, `list_help_requests`, `resolve_help_request`는 관리자 세션이 필요합니다.
 - `help-queue-triage`, `learner-ops-review` 같은 prompt는 관리자 세션이 있으면 더 풍부한 리소스를 함께 제공합니다.
 
 ## 서버 실행
@@ -53,6 +53,7 @@ oc mcp serve
 | `copy_codelab` | 기존 codelab을 복제합니다. | 관리자 |
 | `delete_codelab` | 기존 codelab을 삭제합니다. | 관리자 |
 | `replace_codelab_steps` | codelab step 전체를 교체합니다. | 관리자 |
+| `push_codelab` | `codelab.yaml`/`codelab.json` manifest 번들(메타데이터, guide, steps, quizzes, materials, 선택적 workspace 스냅샷)을 서버에 동기화합니다. | 관리자 |
 | `list_materials` | codelab materials를 반환합니다. | 관리자 |
 | `upload_material_asset` | 로컬 파일을 업로드하고 material asset URL을 반환합니다. | 관리자 |
 | `add_material` | codelab에 link/file material 레코드를 추가합니다. | 관리자 |

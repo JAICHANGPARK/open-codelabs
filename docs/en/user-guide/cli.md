@@ -288,7 +288,7 @@ Use the normal global options when you need to override the target:
 
 Current high-level capabilities:
 
-- tools: `get_connection`, `get_codelab_reference`, `list_codelabs`, `get_codelab`, `get_codelab_bundle`, `create_codelab`, `update_codelab`, `copy_codelab`, `delete_codelab`, `replace_codelab_steps`, `list_materials`, `upload_material_asset`, `add_material`, `delete_material`, `list_quizzes`, `update_quizzes`, `list_feedback`, `list_submissions`, `list_quiz_submissions`, `get_chat_history`, `list_attendees`, `list_help_requests`, `resolve_help_request`, `get_workspace_info`, `list_workspace_branches`, `list_workspace_folders`, `list_workspace_branch_files`, `read_workspace_branch_file`, `list_workspace_folder_files`, `read_workspace_folder_file`
+- tools: `get_connection`, `get_codelab_reference`, `list_codelabs`, `get_codelab`, `get_codelab_bundle`, `create_codelab`, `update_codelab`, `copy_codelab`, `delete_codelab`, `replace_codelab_steps`, `push_codelab`, `list_materials`, `upload_material_asset`, `add_material`, `delete_material`, `list_quizzes`, `update_quizzes`, `list_feedback`, `list_submissions`, `list_quiz_submissions`, `get_chat_history`, `list_attendees`, `list_help_requests`, `resolve_help_request`, `get_workspace_info`, `list_workspace_branches`, `list_workspace_folders`, `list_workspace_branch_files`, `read_workspace_branch_file`, `list_workspace_folder_files`, `read_workspace_folder_file`
 - resources: `oc://connection`, `oc://session`, `oc://reference`, `oc://codelabs`, `oc://codelabs/{id}`, `oc://codelabs/{id}/bundle`, `oc://codelabs/{id}/guide`, `oc://codelabs/{id}/steps`, `oc://codelabs/{id}/materials`, `oc://codelabs/{id}/quizzes`, `oc://codelabs/{id}/quiz-submissions`, `oc://codelabs/{id}/feedback`, `oc://codelabs/{id}/submissions`, `oc://codelabs/{id}/chat`, `oc://codelabs/{id}/workspace`, `oc://codelabs/{id}/workspace/branches`, `oc://codelabs/{id}/workspace/folders`, `oc://codelabs/{id}/attendees`, `oc://codelabs/{id}/help`
 - prompts: `facilitator-brief`, `authoring-change-plan`, `help-queue-triage`, `learner-ops-review`
 
@@ -548,7 +548,9 @@ Important notes:
 | `oc codelab export --id <id> [--output <path>]` | Creates a codelab ZIP archive. | `--output` defaults to `codelab_<id>.zip` |
 | `oc codelab import --file <zip>` | Imports a codelab ZIP archive. | `--file`: ZIP produced by export |
 | `oc codelab pull --id <id> [--output <dir>] [--format <yaml|json>]` | Downloads codelab metadata, guide, steps, quizzes, and materials into a local manifest bundle. | `--output` defaults to `codelab-<id>`, `--format` selects `codelab.yaml` or `codelab.json` |
-| `oc codelab push --manifest <path> [--id <id>]` | Syncs a manifest bundle back to the server, including metadata, guide, steps, quizzes, and materials. | `--manifest`: manifest file or directory that contains one, `--id`: overrides the codelab ID from the manifest |
+| `oc codelab validate --manifest <path>` | Validates a manifest bundle offline (schema, guide/steps/material files, and optional `workspace:` directories). | `--manifest`: manifest file or directory containing one |
+| `oc codelab push --manifest <path> [--id <id>] [--upsert-by-title] [--write-id] [--dry-run] [--skip-workspace]` | Syncs a manifest bundle back to the server, including metadata, guide, steps, quizzes, materials, and optional `workspace:` snapshots. | `--manifest`: manifest file or directory, `--id`: explicit codelab ID override, `--upsert-by-title`: match existing codelab by exact title, `--write-id`: write resolved ID back to manifest, `--dry-run`: validate & plan without mutating, `--skip-workspace`: skip manifest workspace sync |
+| `oc codelab status --id <id>` | Prints live facilitator metrics (attendee completion rate, open/resolved help requests, submissions, feedback averages, workspace status). | `--id`: target codelab ID |
 | `oc codelab push-steps --id <id> --file <json>` | Replaces the entire step list from JSON. | `--file`: `UpdateStepsPayload` JSON |
 
 ## Backups and audit logs
@@ -568,10 +570,11 @@ Workspace commands manage code-server-backed file structures for codelabs.
 
 | Command | Meaning | Option details |
 | --- | --- | --- |
-| `oc workspace create --codelab-id <id> [--structure-type <branch|folder>] [--files-json <path>]` | Creates a workspace for a codelab. | `--structure-type`: snapshot strategy, `--files-json`: initial file list JSON |
+| `oc workspace create --codelab-id <id> [--structure-type <branch|folder>] [--files-json <path> \| --dir <path>] [--exclude <pattern>...]` | Creates a workspace for a codelab. | `--structure-type`: snapshot strategy, `--files-json`: initial file list JSON, `--dir`: scan local directory directly, `--exclude`: extra exclude glob/name |
 | `oc workspace info --codelab-id <id>` | Fetches workspace metadata. | `--codelab-id`: target codelab |
 | `oc workspace download --codelab-id <id> [--output <path>]` | Downloads the workspace as `tar.gz`. | `--output` defaults to `workspace_<id>.tar.gz` |
 | `oc workspace delete --codelab-id <id>` | Deletes the workspace. | `--codelab-id`: target codelab |
+| `oc workspace sync-dir --codelab-id <id> [--structure-type <folder|branch>] [--starter-dir <path>] [--final-dir <path>] [--step-number <n>] [--final-step-number <n>] [--exclude <pattern>...]` | Idempotently creates/updates starter (`start`) and final (`end`) snapshots directly from local directories, removing stale files. | `--starter-dir`: `step-<n>-start` source dir, `--final-dir`: `step-<n>-end` source dir, `--step-number` defaults to `1`, `--final-step-number` overrides final step |
 
 ### Branch snapshots
 
@@ -581,17 +584,17 @@ Workspace commands manage code-server-backed file structures for codelabs.
 | `oc workspace branch-create --codelab-id <id> --step-number <n> [--branch-type <start|end>]` | Creates a branch snapshot for the start or end of a step. | `--step-number`: step number, `--branch-type`: `start` or `end`, default `start` |
 | `oc workspace branch-files --codelab-id <id> --branch <name>` | Lists file paths inside a branch snapshot. | `--branch`: branch name |
 | `oc workspace branch-read --codelab-id <id> --branch <name> --file <path>` | Reads file contents from a branch snapshot. | `--file`: file path inside the snapshot |
-| `oc workspace branch-update --codelab-id <id> --branch <name> --files-json <path> [--delete-json <path>] [--commit-message <message>]` | Writes and optionally deletes files inside a branch snapshot. | `--files-json`: write payload or file list, `--delete-json`: delete list, `--commit-message`: change description |
+| `oc workspace branch-update --codelab-id <id> --branch <name> (--files-json <path> \| --dir <path>) [--exclude <pattern>...] [--delete-json <path>] [--commit-message <message>]` | Writes and optionally deletes files inside a branch snapshot. | `--files-json` or `--dir`: write source, `--exclude`: extra exclude pattern, `--delete-json`: delete list, `--commit-message`: change description |
 
 ### Folder snapshots
 
 | Command | Meaning | Option details |
 | --- | --- | --- |
 | `oc workspace folders --codelab-id <id>` | Lists saved folder snapshot names. | `--codelab-id`: target codelab |
-| `oc workspace folder-create --codelab-id <id> --step-number <n> --files-json <path> [--folder-type <start|end>]` | Creates a folder snapshot for one step boundary. | `--files-json`: files to include in the snapshot |
+| `oc workspace folder-create --codelab-id <id> --step-number <n> (--files-json <path> \| --dir <path>) [--folder-type <start|end>] [--exclude <pattern>...]` | Creates a folder snapshot for one step boundary. | `--files-json` or `--dir`: files to include in the snapshot |
 | `oc workspace folder-files --codelab-id <id> --folder <name>` | Lists file paths inside a folder snapshot. | `--folder`: folder snapshot name |
 | `oc workspace folder-read --codelab-id <id> --folder <name> --file <path>` | Reads file contents from a folder snapshot. | `--file`: file path inside the snapshot |
-| `oc workspace folder-update --codelab-id <id> --folder <name> --files-json <path> [--delete-json <path>]` | Writes and optionally deletes files inside a folder snapshot. | `--files-json`: write payload or file list, `--delete-json`: delete list |
+| `oc workspace folder-update --codelab-id <id> --folder <name> (--files-json <path> \| --dir <path>) [--exclude <pattern>...] [--delete-json <path>]` | Writes and optionally deletes files inside a folder snapshot. | `--files-json` or `--dir`: write source, `--exclude`: extra exclude pattern, `--delete-json`: delete list |
 
 Operational tip:
 

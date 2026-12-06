@@ -12,7 +12,7 @@ pub struct CreateCodeServerRequest {
 }
 
 /// Path/content pair used when writing files into a workspace.
-#[derive(Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct WorkspaceFile {
     /// Relative file path inside the workspace.
     pub path: String,

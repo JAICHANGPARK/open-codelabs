@@ -128,6 +128,22 @@ struct StepInput {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+struct PushCodelabInput {
+    /// Path to `codelab.yaml`, `codelab.yml`, `codelab.json`, or a directory containing one.
+    manifest_path: String,
+    /// Optional explicit codelab ID override.
+    id: Option<String>,
+    /// Match and update an existing codelab with the same title when no ID is provided.
+    upsert_by_title: Option<bool>,
+    /// Persist the resolved codelab ID back into the manifest file after pushing.
+    write_id: Option<bool>,
+    /// Validate and plan the push without mutating the server or manifest file.
+    dry_run: Option<bool>,
+    /// Skip syncing any `workspace` block defined in the manifest.
+    skip_workspace: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 struct MaterialIdParams {
     /// Stable codelab identifier.
     codelab_id: String,
@@ -1050,6 +1066,32 @@ impl OpenCodelabsMcpServer {
             "status": "ok",
             "codelab_id": codelab_id,
         })))
+    }
+
+    #[tool(
+        name = "push_codelab",
+        description = "Push a codelab manifest bundle (codelab.yaml/json, guide, steps, quizzes, materials, and optional workspace snapshots) to Open Codelabs. Requires an admin session."
+    )]
+    async fn push_codelab(
+        &self,
+        params: Parameters<PushCodelabInput>,
+    ) -> Result<Json<McpToolPayload>, McpError> {
+        self.require_admin_session("Pushing a codelab manifest")?;
+        let input = params.0;
+        let summary = crate::cli::app::push_codelab_manifest(
+            &self.state.client,
+            &crate::cli::app::PushManifestOptions {
+                manifest: PathBuf::from(input.manifest_path),
+                id: input.id,
+                upsert_by_title: input.upsert_by_title.unwrap_or(false),
+                write_id: input.write_id.unwrap_or(false),
+                dry_run: input.dry_run.unwrap_or(false),
+                skip_workspace: input.skip_workspace.unwrap_or(false),
+            },
+        )
+        .await
+        .map_err(internal_error)?;
+        Ok(tool_payload(json!(summary)))
     }
 
     #[tool(

@@ -289,7 +289,7 @@ oc mcp serve
 
 현재 노출되는 주요 capabilities:
 
-- tools: `get_connection`, `get_codelab_reference`, `list_codelabs`, `get_codelab`, `get_codelab_bundle`, `create_codelab`, `update_codelab`, `copy_codelab`, `delete_codelab`, `replace_codelab_steps`, `list_materials`, `upload_material_asset`, `add_material`, `delete_material`, `list_quizzes`, `update_quizzes`, `list_feedback`, `list_submissions`, `list_quiz_submissions`, `get_chat_history`, `list_attendees`, `list_help_requests`, `resolve_help_request`, `get_workspace_info`, `list_workspace_branches`, `list_workspace_folders`, `list_workspace_branch_files`, `read_workspace_branch_file`, `list_workspace_folder_files`, `read_workspace_folder_file`
+- tools: `get_connection`, `get_codelab_reference`, `list_codelabs`, `get_codelab`, `get_codelab_bundle`, `create_codelab`, `update_codelab`, `copy_codelab`, `delete_codelab`, `replace_codelab_steps`, `push_codelab`, `list_materials`, `upload_material_asset`, `add_material`, `delete_material`, `list_quizzes`, `update_quizzes`, `list_feedback`, `list_submissions`, `list_quiz_submissions`, `get_chat_history`, `list_attendees`, `list_help_requests`, `resolve_help_request`, `get_workspace_info`, `list_workspace_branches`, `list_workspace_folders`, `list_workspace_branch_files`, `read_workspace_branch_file`, `list_workspace_folder_files`, `read_workspace_folder_file`
 - resources: `oc://connection`, `oc://session`, `oc://reference`, `oc://codelabs`, `oc://codelabs/{id}`, `oc://codelabs/{id}/bundle`, `oc://codelabs/{id}/guide`, `oc://codelabs/{id}/steps`, `oc://codelabs/{id}/materials`, `oc://codelabs/{id}/quizzes`, `oc://codelabs/{id}/quiz-submissions`, `oc://codelabs/{id}/feedback`, `oc://codelabs/{id}/submissions`, `oc://codelabs/{id}/chat`, `oc://codelabs/{id}/workspace`, `oc://codelabs/{id}/workspace/branches`, `oc://codelabs/{id}/workspace/folders`, `oc://codelabs/{id}/attendees`, `oc://codelabs/{id}/help`
 - prompts: `facilitator-brief`, `authoring-change-plan`, `help-queue-triage`, `learner-ops-review`
 
@@ -549,7 +549,9 @@ oc codelab update --id <id> --title <title> --description <desc> --author <autho
 | `oc codelab export --id <id> [--output <path>]` | 코드랩 ZIP 백업을 만듭니다. | `--output` 생략 시 `codelab_<id>.zip` |
 | `oc codelab import --file <zip>` | export로 만든 ZIP에서 코드랩을 가져옵니다. | `--file`: 가져올 ZIP 경로 |
 | `oc codelab pull --id <id> [--output <dir>] [--format <yaml|json>]` | 코드랩 메타데이터, guide, steps, quizzes, materials를 로컬 manifest 번들로 내려받습니다. | `--output` 생략 시 `codelab-<id>` 디렉터리, `--format`은 `codelab.yaml` 또는 `codelab.json` 형식을 고릅니다. |
-| `oc codelab push --manifest <path> [--id <id>]` | manifest 번들의 메타데이터, guide, steps, quizzes, materials를 서버에 동기화합니다. | `--manifest`: manifest 파일 또는 manifest가 들어 있는 디렉터리, `--id`: manifest 안의 ID 대신 강제로 대상 코드랩 지정 |
+| `oc codelab validate --manifest <path>` | manifest 번들을 서버 연결 없이 오프라인 검증합니다(스키마, guide/steps/material 파일, 선택적 `workspace:` 디렉터리 포함). | `--manifest`: manifest 파일 또는 manifest가 들어 있는 디렉터리 |
+| `oc codelab push --manifest <path> [--id <id>] [--upsert-by-title] [--write-id] [--dry-run] [--skip-workspace]` | manifest 번들의 메타데이터, guide, steps, quizzes, materials와 선택적 `workspace:` 스냅샷을 서버에 동기화합니다. | `--manifest`: manifest 파일/디렉터리, `--id`: 대상 코드랩 강제 지정, `--upsert-by-title`: 제목 일치 시 기존 코드랩 업데이트, `--write-id`: 반영된 ID를 manifest에 기록, `--dry-run`: 변경 없이 검증/계획만 출력, `--skip-workspace`: workspace 동기화 생략 |
+| `oc codelab status --id <id>` | 라이브 워크숍 운영 상태 요약을 조회합니다(참석자 수료율, 미해결 도움 요청, 제출물, 피드백 평균, workspace 상태). | `--id`: 대상 코드랩 ID |
 | `oc codelab push-steps --id <id> --file <json>` | 코드랩의 step 목록 전체를 JSON으로 교체합니다. | `--file`: `UpdateStepsPayload` JSON 경로 |
 
 ## 백업과 감사 로그
@@ -569,10 +571,11 @@ oc codelab update --id <id> --title <title> --description <desc> --author <autho
 
 | 명령 | 의미 | 옵션 설명 |
 | --- | --- | --- |
-| `oc workspace create --codelab-id <id> [--structure-type <branch|folder>] [--files-json <path>]` | 코드랩용 워크스페이스를 생성합니다. | `--structure-type`: snapshot 전략 선택, `--files-json`: 초기 파일 목록 JSON |
+| `oc workspace create --codelab-id <id> [--structure-type <branch|folder>] [--files-json <path> \| --dir <path>] [--exclude <pattern>...]` | 코드랩용 워크스페이스를 생성합니다. | `--structure-type`: snapshot 전략 선택, `--files-json`: 초기 파일 목록 JSON, `--dir`: 로컬 디렉터리 직접 스캔, `--exclude`: 추가 제외 패턴 |
 | `oc workspace info --codelab-id <id>` | 워크스페이스 메타데이터를 조회합니다. | `--codelab-id`: 대상 코드랩 |
 | `oc workspace download --codelab-id <id> [--output <path>]` | 워크스페이스를 tar.gz로 다운로드합니다. | `--output` 생략 시 `workspace_<id>.tar.gz` |
 | `oc workspace delete --codelab-id <id>` | 워크스페이스를 삭제합니다. | `--codelab-id`: 대상 코드랩 |
+| `oc workspace sync-dir --codelab-id <id> [--structure-type <folder|branch>] [--starter-dir <path>] [--final-dir <path>] [--step-number <n>] [--final-step-number <n>] [--exclude <pattern>...]` | 로컬 디렉터리에서 starter(`start`)와 final(`end`) 스냅샷을 멱등적으로 생성/갱신하고 사라진 파일을 정리합니다. | `--starter-dir`: `step-<n>-start` 소스 디렉터리, `--final-dir`: `step-<n>-end` 소스 디렉터리, `--step-number` 기본값 `1`, `--final-step-number`: final step 번호 지정 |
 
 ### 브랜치 snapshot
 
@@ -582,17 +585,17 @@ oc codelab update --id <id> --title <title> --description <desc> --author <autho
 | `oc workspace branch-create --codelab-id <id> --step-number <n> [--branch-type <start|end>]` | step 시작 시점 또는 종료 시점 branch snapshot을 만듭니다. | `--step-number`: step 번호, `--branch-type`: `start` 또는 `end`, 기본값 `start` |
 | `oc workspace branch-files --codelab-id <id> --branch <name>` | branch 안의 파일 경로 목록을 조회합니다. | `--branch`: 읽을 branch 이름 |
 | `oc workspace branch-read --codelab-id <id> --branch <name> --file <path>` | branch 안의 파일 내용을 읽습니다. | `--file`: 읽을 파일 경로 |
-| `oc workspace branch-update --codelab-id <id> --branch <name> --files-json <path> [--delete-json <path>] [--commit-message <message>]` | branch 안 파일을 쓰거나 삭제합니다. | `--files-json`: 쓸 파일 목록 또는 update payload, `--delete-json`: 삭제 파일 경로 목록, `--commit-message`: 변경 설명 |
+| `oc workspace branch-update --codelab-id <id> --branch <name> (--files-json <path> \| --dir <path>) [--exclude <pattern>...] [--delete-json <path>] [--commit-message <message>]` | branch 안 파일을 쓰거나 삭제합니다. | `--files-json` 또는 `--dir`: 소스 지정, `--exclude`: 추가 제외 패턴, `--delete-json`: 삭제 파일 경로 목록, `--commit-message`: 변경 설명 |
 
 ### 폴더 snapshot
 
 | 명령 | 의미 | 옵션 설명 |
 | --- | --- | --- |
 | `oc workspace folders --codelab-id <id>` | 저장된 folder snapshot 이름 목록을 봅니다. | `--codelab-id`: 대상 코드랩 |
-| `oc workspace folder-create --codelab-id <id> --step-number <n> --files-json <path> [--folder-type <start|end>]` | step 시작/종료 시점 folder snapshot을 만듭니다. | `--files-json`: snapshot에 들어갈 파일 목록 |
+| `oc workspace folder-create --codelab-id <id> --step-number <n> (--files-json <path> \| --dir <path>) [--folder-type <start|end>] [--exclude <pattern>...]` | step 시작/종료 시점 folder snapshot을 만듭니다. | `--files-json` 또는 `--dir`: snapshot에 들어갈 파일 소스 |
 | `oc workspace folder-files --codelab-id <id> --folder <name>` | folder snapshot 안의 파일 목록을 조회합니다. | `--folder`: 읽을 folder 이름 |
 | `oc workspace folder-read --codelab-id <id> --folder <name> --file <path>` | folder snapshot 안 파일 내용을 읽습니다. | `--file`: 읽을 파일 경로 |
-| `oc workspace folder-update --codelab-id <id> --folder <name> --files-json <path> [--delete-json <path>]` | folder snapshot 안 파일을 갱신합니다. | `--files-json`: 쓸 파일 목록 또는 update payload, `--delete-json`: 삭제할 파일 경로 목록 |
+| `oc workspace folder-update --codelab-id <id> --folder <name> (--files-json <path> \| --dir <path>) [--exclude <pattern>...] [--delete-json <path>]` | folder snapshot 안 파일을 갱신합니다. | `--files-json` 또는 `--dir`: 소스 지정, `--exclude`: 추가 제외 패턴, `--delete-json`: 삭제할 파일 경로 목록 |
 
 실무 팁:
 

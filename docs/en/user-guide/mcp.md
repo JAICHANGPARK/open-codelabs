@@ -18,7 +18,7 @@ oc auth login
 ```
 
 - If you only need public read-only codelabs, some tools and resources can still work without `oc auth login`.
-- `create_codelab`, `update_codelab`, `copy_codelab`, `delete_codelab`, `replace_codelab_steps`, the material/quiz/workspace tools, `list_attendees`, `list_help_requests`, and `resolve_help_request` require an admin session.
+- `create_codelab`, `update_codelab`, `copy_codelab`, `delete_codelab`, `replace_codelab_steps`, `push_codelab`, the material/quiz/workspace tools, `list_attendees`, `list_help_requests`, and `resolve_help_request` require an admin session.
 - Prompts such as `help-queue-triage` and `learner-ops-review` become more useful when an admin session is available because they can attach richer resources.
 
 ## Start the server
@@ -51,6 +51,7 @@ For MCP `outputSchema` compliance, JSON-returning tools emit their structured re
 | `copy_codelab` | Copies an existing codelab. | Admin |
 | `delete_codelab` | Deletes an existing codelab. | Admin |
 | `replace_codelab_steps` | Replaces the full ordered step list for a codelab. | Admin |
+| `push_codelab` | Pushes a `codelab.yaml`/`codelab.json` manifest bundle (metadata, guide, steps, quizzes, materials, and optional workspace snapshots). | Admin |
 | `list_materials` | Returns codelab materials. | Admin |
 | `upload_material_asset` | Uploads a local file and returns the material asset URL. | Admin |
 | `add_material` | Adds a link or file material record to a codelab. | Admin |
