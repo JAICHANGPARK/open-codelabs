@@ -13,8 +13,8 @@ serde_norway = "0.9.42"
 tower-http = { version = "0.7.1", features = ["cors", "trace", "fs"] }
 dotenvy = "0.15.7"
 anyhow = "1.0.105"
-tracing = "0.1.44"
-tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
 chrono = { version = "0.4.46", features = ["serde"] }
 uuid = { version = "1.29.3", features = ["v4", "serde"] }
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
@@ -39,7 +39,7 @@ cipher = "0.5.2"
 hmac = "0.13.0"
 pbkdf2 = "0.13.0"
 sha2 = "0.11.3"
-rmcp = { version = "3.13.0", features = ["server", "transport-io", "macros", "schemars"] }
+rmcp = { version = "3.15.0", features = ["server", "transport-io", "macros", "schemars"] }
 
 [dev-dependencies]
 tower = { version = "0.5.3", features = ["util"] }
