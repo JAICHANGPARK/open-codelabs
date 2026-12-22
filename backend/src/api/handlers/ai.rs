@@ -20,7 +20,7 @@ use axum::{
 use std::sync::Arc;
 use std::time::Duration;
 
-const DEFAULT_GEMINI_MODEL: &str = "gemini-4-hydrogen";
+const DEFAULT_GEMINI_MODEL: &str = "gemini-helium";
 
 /// Proxies a Gemini streaming request on behalf of an authenticated user.
 pub async fn proxy_gemini_stream(
@@ -501,6 +501,7 @@ mod tests {
         let _guard = EnvRestore::new("ALLOWED_GEMINI_MODELS");
         std::env::remove_var("ALLOWED_GEMINI_MODELS");
 
+        assert!(is_valid_model("gemini-helium"));
         assert!(is_valid_model("gemini-4-hydrogen"));
         assert!(is_valid_model("gemini-4-neon"));
         assert!(is_valid_model("gemini-4-carbon"));
@@ -516,11 +517,11 @@ mod tests {
         let _guard = EnvRestore::new("ALLOWED_GEMINI_MODELS");
         std::env::set_var(
             "ALLOWED_GEMINI_MODELS",
-            "gemini-4-hydrogen, gemini-4-neon, custom-model",
+            "gemini-helium, gemini-4-hydrogen, custom-model",
         );
 
+        assert!(is_valid_model("gemini-helium"));
         assert!(is_valid_model("custom-model"));
-        assert!(is_valid_model("gemini-4-neon"));
         assert!(!is_valid_model("gemini-2.0"));
     }
 
