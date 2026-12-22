@@ -250,7 +250,7 @@ describe("gemini helpers", () => {
             const backendBody = parseRequestBody(0);
             expect(String(backendBody.api_key).startsWith("v1:")).toBe(true);
             expect(backendBody.model).toBe(gemini.DEFAULT_GEMINI_MODEL);
-            expect(backendBody.model).toBe("gemini-4-hydrogen");
+            expect(backendBody.model).toBe("gemini-helium");
         } finally {
             (globalThis as any).window = originalWindowLocal;
             (globalThis as any).document = originalDocumentLocal;
@@ -269,7 +269,7 @@ describe("gemini helpers", () => {
         );
         expect(serverless.items).toEqual([{ text: "serverless" }]);
         expect(calls[calls.length - 1]?.url).toContain("generativelanguage.googleapis.com");
-        expect(calls[calls.length - 1]?.url).toContain("models/gemini-4-hydrogen:streamGenerateContent");
+        expect(calls[calls.length - 1]?.url).toContain("models/gemini-helium:streamGenerateContent");
         expect(calls[calls.length - 1]?.url).toContain("key=k1");
         expect(parseRequestBody(calls.length - 1)?.tools).toEqual([{ url_context: {} }]);
 

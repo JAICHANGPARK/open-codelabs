@@ -1,6 +1,6 @@
 import { encryptForBackend, getEncryptionPassword } from './crypto';
 
-export const DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen";
+export const DEFAULT_GEMINI_MODEL = "gemini-helium";
 
 export interface GeminiConfig {
     apiKey: string;
@@ -14,7 +14,7 @@ export interface GeminiStructuredConfig extends GeminiConfig {
         | { urlContext?: {} }
         | { url_context?: {} }
     >;
-    thinkingConfig?: { thinkingLevel: "low" | "medium" | "high" | "xhigh" };
+    thinkingConfig?: { thinkingLevel: "minimal" | "low" | "medium" | "high" | "xhigh" };
 }
 
 export interface ThinkingContent {
