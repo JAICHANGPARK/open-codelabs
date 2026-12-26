@@ -2,7 +2,7 @@
     import { onMount } from 'svelte';
     import { browser } from '$app/env';
     import DOMPurify from 'dompurify';
-    import hljs from 'highlight.js';
+    import hljs from '#lib/highlight.ts';
     import { getWorkspaceBranches, getWorkspaceFiles, getWorkspaceFileContent, getCodeServerInfo } from '#lib/api-backend.ts';
     import { adminMarked } from '#lib/markdown.ts';
     import WorkspaceFileTree from '#lib/components/admin/WorkspaceFileTree.svelte';

@@ -25,7 +25,6 @@
     import { t, locale } from "svelte-i18n";
     import { encrypt, decrypt } from "#lib/crypto.ts";
     import FocusTrap from "#lib/components/FocusTrap.svelte";
-    import referenceCodelabs from "#lib/data/codelabs.csv?raw";
 
     let { onClose, onGenerateCodelab }: {
         onClose: () => void;
@@ -53,6 +52,7 @@
     let threads = $state<Thread[]>([]);
     let currentThreadId = $state<string | null>(null);
     let showHistory = $state(false);
+    let referenceCodelabs = $state("");
 
     let apiKey = $state("");
     let prompt = $state("");
@@ -130,7 +130,11 @@
         }
 
         await fetchThreads();
-        // await fetchReferenceCodelabs(); // Now using direct raw import
+        void import("#lib/data/codelabs.csv?raw")
+            .then((mod) => {
+                referenceCodelabs = mod.default;
+            })
+            .catch((e) => console.error("Failed to load reference codelabs", e));
 
         // Auto-focus input
         setTimeout(() => inputRef?.focus(), 100);

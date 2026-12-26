@@ -25,7 +25,7 @@
     import { tick } from "svelte";
     import { t } from "svelte-i18n";
     import type { Step } from "#lib/api.ts";
-    import hljs from "highlight.js";
+    import hljs from "#lib/highlight.ts";
 
     let {
         step = $bindable(),

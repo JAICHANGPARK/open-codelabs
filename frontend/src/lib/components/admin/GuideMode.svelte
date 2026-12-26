@@ -35,10 +35,8 @@
     } from "#lib/markdown.ts";
     import DOMPurify from "dompurify";
     import { browser } from '$app/env';
-    import html2pdf from "html2pdf.js";
-    import hljs from "highlight.js";
-    // @ts-ignore
-    import { asBlob } from "html-docx-js-typescript";
+    import type html2pdf from "html2pdf.js";
+    import hljs from "#lib/highlight.ts";
 
     type Html2PdfOptions = Parameters<
         InstanceType<typeof html2pdf.Worker>["set"]
@@ -641,6 +639,7 @@
         };
 
         try {
+            const { default: html2pdf } = await import("html2pdf.js");
             await html2pdf().set(opt).from(element).save();
         } catch (e) {
             console.error("PDF Export failed", e);
@@ -675,6 +674,8 @@
                 </html>
             `;
 
+            // @ts-ignore
+            const { asBlob } = await import("html-docx-js-typescript");
             const docxBlob = await asBlob(htmlString);
 
             downloadFile(

@@ -24,7 +24,6 @@
    import DOMPurify from "dompurify";
    import { browser } from '$app/env';
    import { t, locale } from "svelte-i18n";
-   import JSZip from "jszip";
    import UploadedFileList from "#lib/components/admin/UploadedFileList.svelte";
 
    let { apiKey, initialContext, onClose, onCodelabCreated }: { 
@@ -426,6 +425,7 @@ Provide actionable improvements for every issue found (e.g., "Step 3 lacks a fil
       truncated: boolean;
         blockedReason: "too_many_files" | "media" | null;
     }> {
+      const { default: JSZip } = await import("jszip");
       const zip = new JSZip();
       const content = await zip.loadAsync(file);
       const added: { name: string; content: string }[] = [];

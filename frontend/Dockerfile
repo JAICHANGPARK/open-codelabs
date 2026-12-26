@@ -38,4 +38,4 @@ COPY --from=prerelease /usr/src/app/package.json .
 # run the app
 USER bun
 EXPOSE 5173/tcp
-ENTRYPOINT [ "bun", "run", "build/index.js" ]
+ENTRYPOINT [ "bun", "--smol", "run", "build/index.js" ]
