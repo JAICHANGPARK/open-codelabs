@@ -162,6 +162,23 @@ oc auth login
 oc codelab list
 ```
 
+Useful workshop & CI commands:
+
+```bash
+# Offline manifest validation (no server required)
+oc codelab validate --manifest output/open-codelabs/codelab.yaml --json
+
+# Safe idempotent push + write ID back to manifest
+oc codelab push --manifest output/open-codelabs/codelab.yaml --upsert-by-title --dry-run
+oc codelab push --manifest output/open-codelabs/codelab.yaml --upsert-by-title --write-id
+
+# Sync starter/final directories into code-server workspace
+oc workspace sync-dir --codelab-id <ID> --structure-type folder --starter-dir workshop/01_starter --final-dir workshop/02_final
+
+# Live workshop status snapshot
+oc codelab status --id <ID> --json
+```
+
 `oc connect add` also supports `--interactive` when you want the CLI to ask for the profile values, and `oc connect use` can open a profile picker when `--name` is omitted in a TTY.
 
 ### Expose Open Codelabs as an MCP server
@@ -179,7 +196,7 @@ Use `oc --help` for the raw command list, read the grouped [CLI reference](docs/
 ## 🛠 Tech Stack
 
 ### Frontend
-- **Framework**: [SvelteKit 5](https://svelte.dev/) (Vite + TypeScript)
+- **Framework**: [SvelteKit 3 + Svelte 5](https://svelte.dev/) (Vite 8 + TypeScript)
 - **Runtime**: [Bun](https://bun.sh/)
 - **Styling**: Tailwind CSS 4.0
 - **State Management**: Svelte Runes
@@ -188,7 +205,7 @@ Use `oc --help` for the raw command list, read the grouped [CLI reference](docs/
 ### Backend (Self-hosted)
 - **Language**: [Rust](https://www.rust-lang.org/)
 - **Framework**: Axum (Tokio stack)
-- **Database**: SQLite (via [SQLx](https://github.com/launchbadge/sqlx))
+- **Database**: SQLite & PostgreSQL (via [SQLx](https://github.com/launchbadge/sqlx))
 
 ### Cloud (Serverless Option)
 - **Platform**: [Firebase](https://firebase.google.com/) (Hosting, Firestore, Storage) or [Supabase](https://supabase.com/) (Postgres, Auth, Storage, Realtime)
@@ -238,6 +255,12 @@ If you want Docker Compose to run PostgreSQL too, keep the base `.env` and start
 docker compose -f docker-compose.yml -f docker-compose.postgres.yml up --build
 ```
 
+For low-memory cloud environments or low-spec machines (256 MB memory / 1.0 CPU limit per service):
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.low-memory.yml up -d
+```
+
 ### 2. Local Development
 
 #### Backend
@@ -257,6 +280,12 @@ bun install
 bun run dev
 ```
 
+#### Local Quality Checks & Git Hooks (Shift-Left)
+```bash
+bash scripts/install-hooks.sh            # Enable pre-commit / pre-push hooks
+bash scripts/shift-left-check.sh --full  # Secret scan, fmt, clippy, tests, builds
+```
+
 ### 3. Environment Variables (.env)
 
 Docker Compose reads `.env` at the repo root. Copy `.env.sample` to `.env` and adjust as needed.
@@ -265,7 +294,8 @@ Docker Compose reads `.env` at the repo root. Copy `.env.sample` to `.env` and a
 - `DATABASE_URL`: SQLx connection string (sqlite/postgres). Examples: `sqlite:/app/data/sqlite.db?mode=rwc`, `postgresql://postgres:postgres@postgres:5432/open_codelabs`.
 - `ADMIN_ID`: Admin login username.
 - `ADMIN_PW`: Admin login password; also used to decrypt Gemini API keys from the frontend.
-- `ALLOWED_GEMINI_MODELS`: Comma-separated allowlist of Gemini model IDs.
+- `ALLOWED_GEMINI_MODELS`: Comma-separated allowlist of Gemini model IDs (default model: `gemini-helium`).
+- `DB_MAX_CONNECTIONS` / `SQLITE_CACHE_KB` / `TOKIO_WORKER_THREADS` / `RATE_LIMIT_MAX_BUCKETS`: Low-memory runtime tuning options.
 - `POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_PORT` / `POSTGRES_DATA_PATH`: Used by `docker-compose.postgres.yml`.
 
 **AI**

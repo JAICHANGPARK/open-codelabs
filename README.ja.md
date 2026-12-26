@@ -122,7 +122,7 @@ oc mcp serve
 ## 🛠 技術スタック
 
 ### フロントエンド
-- **フレームワーク**: [SvelteKit 5](https://svelte.dev/) (Vite + TypeScript)
+- **フレームワーク**: [SvelteKit 3 + Svelte 5](https://svelte.dev/) (Vite 8 + TypeScript)
 - **ランタイム**: [Bun](https://bun.sh/)
 - **スタイリング**: Tailwind CSS 4.0
 - **状態管理**: Svelte Runes
@@ -131,7 +131,7 @@ oc mcp serve
 ### バックエンド (セルフホスト)
 - **言語**: [Rust](https://www.rust-lang.org/)
 - **フレームワーク**: Axum (Tokio stack)
-- **データベース**: SQLite (via [SQLx](https://github.com/launchbadge/sqlx))
+- **データベース**: SQLite & PostgreSQL (via [SQLx](https://github.com/launchbadge/sqlx))
 
 ### クラウド (サーバーレスオプション)
 - **プラットフォーム**: [Firebase](https://firebase.google.com/) (Hosting, Firestore, Storage) または [Supabase](https://supabase.com/) (Postgres, Auth, Storage, Realtime)
@@ -174,6 +174,12 @@ docker compose up --build
 ```
 - **フロントエンド**: [http://localhost:5173](http://localhost:5173)
 - **バックエンド API**: [http://localhost:8080](http://localhost:8080)
+
+低メモリ環境（各サービス `256m` / `1.0` CPU 制限）ではオーバーライドファイルを利用できます:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.low-memory.yml up -d
+```
 
 ### 2. ローカル開発環境
 
@@ -222,7 +228,7 @@ Docker Compose はリポジトリルートの `.env` を読み込みます。`.e
 - `RATE_LIMIT_UPLOAD_PER_MINUTE`: アップロード/提出 POST の分/IP 制限。
 - `CSP_HEADER`: UI 応答の Content-Security-Policy ヘッダー上書き。空なら既定値。
 - `HSTS_HEADER`: Strict-Transport-Security ヘッダー上書き(HTTPS のみ)。
-- `ALLOWED_GEMINI_MODELS`: 許可する Gemini モデル ID。
+- `ALLOWED_GEMINI_MODELS`: 許可する Gemini モデル ID（既定モデル: `gemini-helium`）。
 
 **AI**
 - `GEMINI_API_KEY`: 既定の Gemini API キー。

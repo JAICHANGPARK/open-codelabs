@@ -118,7 +118,7 @@ Remove-Item -Recurse -Force "$HOME\\.open-codelabs"
 
 ### Frontend
 
-- **Framework**: [SvelteKit 5](https://svelte.dev/) (Vite + TypeScript)
+- **Framework**: [SvelteKit 3 + Svelte 5](https://svelte.dev/) (Vite 8 + TypeScript)
 - **Runtime**: [Bun](https://bun.sh/)
 - **Styling**: Tailwind CSS 4.0
 - **State Management**: Svelte Runes
@@ -128,7 +128,7 @@ Remove-Item -Recurse -Force "$HOME\\.open-codelabs"
 
 - **Language**: [Rust](https://www.rust-lang.org/)
 - **Framework**: Axum (Tokio stack)
-- **Database**: SQLite (via [SQLx](https://github.com/launchbadge/sqlx))
+- **Database**: SQLite & PostgreSQL (via [SQLx](https://github.com/launchbadge/sqlx))
 
 ### Cloud (서버리스 옵션)
 
@@ -182,6 +182,12 @@ Docker Compose에서 PostgreSQL도 함께 띄우려면 기본 `.env`는 그대�
 docker compose -f docker-compose.yml -f docker-compose.postgres.yml up --build
 ```
 
+저메모리 클라우드·저사양 환경(서비스별 `256m` 메모리 / `1.0` CPU 제한)에서는 아래 override 프로파일을 함께 사용하세요:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.low-memory.yml up -d
+```
+
 ### 2. 로컬 개발 환경
 
 #### Backend
@@ -203,6 +209,13 @@ bun install
 bun run dev
 ```
 
+#### 로컬 품질 점검 및 Git 훅 (Shift-Left)
+
+```bash
+bash scripts/install-hooks.sh            # pre-commit / pre-push 훅 활성화
+bash scripts/shift-left-check.sh --full  # 시크릿 스캔, fmt, clippy, 테스트, 빌드
+```
+
 ### 3. 환경 변수 (.env)
 
 Docker Compose는 리포지토리 루트의 `.env`를 읽습니다. `.env.sample`을 복사해 `.env`로 만들고 필요한 값만 수정하세요.
@@ -211,7 +224,8 @@ Docker Compose는 리포지토리 루트의 `.env`를 읽습니다. `.env.sample
 - `DATABASE_URL`: SQLx 연결 문자열 (sqlite/postgres). 예: `sqlite:/app/data/sqlite.db?mode=rwc`, `postgresql://postgres:postgres@postgres:5432/open_codelabs`.
 - `ADMIN_ID`: 관리자 로그인 아이디.
 - `ADMIN_PW`: 관리자 로그인 비밀번호; 프론트에서 암호화한 Gemini API 키 복호화에도 사용.
-- `ALLOWED_GEMINI_MODELS`: 허용할 Gemini 모델 ID 목록(쉼표 구분).
+- `ALLOWED_GEMINI_MODELS`: 허용할 Gemini 모델 ID 목록(쉼표 구분, 기본 모델: `gemini-helium`).
+- `DB_MAX_CONNECTIONS` / `SQLITE_CACHE_KB` / `TOKIO_WORKER_THREADS` / `RATE_LIMIT_MAX_BUCKETS`: 저메모리 런타임 튜닝 옵션.
 - `POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_PORT` / `POSTGRES_DATA_PATH`: `docker-compose.postgres.yml`에서 사용하는 값입니다.
 
 **AI**

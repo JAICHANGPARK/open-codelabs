@@ -6,7 +6,7 @@
 ## Tech Stack & Architecture
 
 ### Frontend (`/frontend`)
-*   **Framework:** SvelteKit 5 (Vite + TypeScript)
+*   **Framework:** SvelteKit 3 + Svelte 5 (Vite 8 + TypeScript 6)
 *   **Runtime:** Bun
 *   **Styling:** Tailwind CSS 4.0
 *   **State Management:** Svelte Runes
@@ -16,8 +16,10 @@
 ### Backend (`/backend`)
 *   **Language:** Rust (Edition 2021)
 *   **Framework:** Axum (Tokio stack)
-*   **Database:** SQLite (managed via SQLx)
-*   **Key Libraries:** `sqlx`, `tokio`, `serde`, `tower-http`, `tracing`
+*   **Database:** SQLite / PostgreSQL (managed via SQLx)
+*   **CLI & MCP:** `oc` binary (`oc mcp serve`)
+*   **Default AI Model:** `gemini-helium`
+*   **Key Libraries:** `sqlx`, `tokio`, `serde`, `tower-http`, `tracing`, `rmcp`
 
 ### Infrastructure
 *   **Containerization:** Docker & Docker Compose
@@ -30,6 +32,12 @@
 ```bash
 # Start the full stack (Frontend + Backend + DB)
 docker compose up --build
+
+# Low-memory cloud / low-spec override (256m RAM / 1.0 CPU per service)
+docker compose -f docker-compose.yml -f docker-compose.low-memory.yml up -d
+
+# Run full Shift-Left checks (secret scan, fmt, clippy, tests, builds)
+bash scripts/shift-left-check.sh --full
 ```
 *   Frontend: `http://localhost:5173`
 *   Backend: `http://localhost:8080`
@@ -75,7 +83,7 @@ To expose the local server for a workshop:
 
 ## Development Conventions
 *   **Code Style:** Follows standard Rust (`cargo fmt`) and TypeScript/Svelte conventions (`prettier`).
-*   **Database:** Database schema changes are handled via `sqlx` migrations (`backend/migrations`).
+*   **Database:** Database schema changes are handled via `sqlx` migrations (`backend/migrations` and `backend/migrations-postgres`).
 *   **I18n:** All user-facing text should be internationalized using `svelte-i18n`.
 *   **Architecture:**
     *   **Frontend:** Reactive UI with Svelte Runes, communicating with backend via REST and WebSocket.

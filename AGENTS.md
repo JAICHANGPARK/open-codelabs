@@ -4,14 +4,15 @@
 - `backend/`: Rust Axum server, state, handlers, migrations.
 - `frontend/`: SvelteKit (Bun) app; key libs in `src/lib`, routes under `src/routes`.
 - `assets/`, `landing/`: static and landing assets; `docs/`: MkDocs docs.
-- Root configs: `docker-compose.yml`, `.env.sample`, Firebase rules, README variants.
+- Root configs: `docker-compose.yml`, `docker-compose.images.yml`, `docker-compose.postgres.yml`, `docker-compose.low-memory.yml`, `.env.sample`, Firebase rules, README variants.
 
 ## Build, Test, and Development Commands
 - Docker stack: `docker compose up --build` (frontend at `:5173`, backend at `:8080`).
 - Backend local: `cd backend && cargo run` (needs `DATABASE_URL`, `ADMIN_ID`, `ADMIN_PW`, optional `GEMINI_API_KEY`).
 - Frontend local: `cd frontend && bun install && bun run dev` (needs `VITE_API_URL`, optional `VITE_ADMIN_ENCRYPTION_PASSWORD`).
-- Backend tests: `cd backend && cargo test`.
-- Frontend format/lint (if configured): `cd frontend && bun run check` / `bun run lint` (add scripts if missing).
+- Backend tests: `cd backend && cargo test --locked`.
+- Frontend check/test: `cd frontend && bun run check && bun test`.
+- Shift-Left hooks & full check: `bash scripts/install-hooks.sh` and `bash scripts/shift-left-check.sh --full`.
 
 ## Coding Style & Naming Conventions
 - Rust: follow `cargo fmt` defaults; snake_case for files/modules; struct/enum PascalCase.

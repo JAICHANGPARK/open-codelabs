@@ -121,7 +121,7 @@ oc mcp serve
 ## 🛠 技术栈
 
 ### 前端
-- **框架**：[SvelteKit 5](https://svelte.dev/) (Vite + TypeScript)
+- **框架**：[SvelteKit 3 + Svelte 5](https://svelte.dev/) (Vite 8 + TypeScript)
 - **运行时**：[Bun](https://bun.sh/)
 - **样式**：Tailwind CSS 4.0
 - **状态管理**：Svelte Runes
@@ -130,7 +130,7 @@ oc mcp serve
 ### 后端（自托管）
 - **语言**：[Rust](https://www.rust-lang.org/)
 - **框架**：Axum (Tokio stack)
-- **数据库**：SQLite（通过 [SQLx](https://github.com/launchbadge/sqlx)）
+- **数据库**：SQLite 与 PostgreSQL（通过 [SQLx](https://github.com/launchbadge/sqlx)）
 
 ### 云端（无服务器选项）
 - **平台**：[Firebase](https://firebase.google.com/)（Hosting, Firestore, Storage）或 [Supabase](https://supabase.com/)（Postgres, Auth, Storage, Realtime）
@@ -174,6 +174,12 @@ docker compose up --build
 ```
 - **前端**：[http://localhost:5173](http://localhost:5173)
 - **后端 API**：[http://localhost:8080](http://localhost:8080)
+
+在低内存/低配置环境下（每个服务限制 `256m` 内存 / `1.0` CPU），可叠加使用低内存配置：
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.low-memory.yml up -d
+```
 
 ### 2. 本地开发
 
@@ -223,7 +229,7 @@ Docker Compose 读取仓库根目录的 `.env`。复制 `.env.sample` 为 `.env`
 - `RATE_LIMIT_UPLOAD_PER_MINUTE`：上传/提交 POST 每分钟/IP 限制。
 - `CSP_HEADER`：覆盖 UI 的 Content-Security-Policy 头；为空使用默认值。
 - `HSTS_HEADER`：覆盖 Strict-Transport-Security 头；仅 HTTPS 生效。
-- `ALLOWED_GEMINI_MODELS`：允许的 Gemini 模型 ID 列表（逗号分隔）。
+- `ALLOWED_GEMINI_MODELS`：允许的 Gemini 模型 ID 列表（逗号分隔，默认模型：`gemini-helium`）。
 
 **AI**
 - `GEMINI_API_KEY`：未配置管理员密钥时使用的默认 Gemini API Key。
