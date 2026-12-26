@@ -165,10 +165,7 @@ pub async fn proxy_gemini_stream(
 
     let upstream_status = response.status();
     if !upstream_status.is_success() {
-        let upstream_content_type = response
-            .headers()
-            .get(header::CONTENT_TYPE)
-            .cloned();
+        let upstream_content_type = response.headers().get(header::CONTENT_TYPE).cloned();
         let error_body = response
             .text()
             .await
@@ -441,9 +438,9 @@ fn is_valid_model(model: &str) -> bool {
 
 fn normalize_provider_tools(tools: serde_json::Value) -> serde_json::Value {
     match tools {
-        serde_json::Value::Array(items) => serde_json::Value::Array(
-            items.into_iter().map(normalize_provider_tool).collect(),
-        ),
+        serde_json::Value::Array(items) => {
+            serde_json::Value::Array(items.into_iter().map(normalize_provider_tool).collect())
+        }
         other => other,
     }
 }
@@ -534,10 +531,7 @@ mod tests {
             let _guard = EnvRestore::new(key);
             std::env::set_var(key, "during");
         }
-        assert_eq!(
-            std::env::var(key).as_deref(),
-            Ok("before")
-        );
+        assert_eq!(std::env::var(key).as_deref(), Ok("before"));
         std::env::remove_var(key);
     }
 

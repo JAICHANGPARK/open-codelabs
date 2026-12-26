@@ -6694,7 +6694,7 @@ fn parse_cli() -> Result<(GlobalOptions, Command)> {
 }
 
 fn parse_init(args: &mut Args) -> Result<InitCommand> {
-    while let Some(arg) = args.next() {
+    if let Some(arg) = args.next() {
         match arg.as_str() {
             "-h" | "--help" => return Err(help_error("init")),
             other => bail!("Unknown init option: {other}"),

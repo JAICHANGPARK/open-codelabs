@@ -3350,10 +3350,8 @@ async fn test_ai_edge_paths_and_thread_guards() {
                     .header(header::COOKIE, admin_cookie.clone())
                     .header("x-csrf-token", admin_csrf.clone())
                     .body(Body::from(
-                        serde_json::to_vec(
-                            &json!({ "prompt": "hello", "model": "gemini-helium" }),
-                        )
-                        .unwrap(),
+                        serde_json::to_vec(&json!({ "prompt": "hello", "model": "gemini-helium" }))
+                            .unwrap(),
                     ))
                     .unwrap(),
             )
