@@ -226,6 +226,48 @@ RATE_LIMIT_UPLOAD_PER_MINUTE=20
 
 Default: `20`
 
+#### RATE_LIMIT_MAX_BUCKETS
+
+Maximum number of in-memory rate-limiter buckets. Expired buckets are pruned automatically, and entries are capped when saturated to bound memory usage.
+
+```bash
+RATE_LIMIT_MAX_BUCKETS=10000
+```
+
+Default: `10000`
+
+#### DB_MAX_CONNECTIONS
+
+Maximum database pool connections (clamped to `1`–`64`). Keep this low on memory-constrained environments.
+
+```bash
+DB_MAX_CONNECTIONS=4
+```
+
+Default: `4` for SQLite, `5` for PostgreSQL
+
+#### SQLITE_CACHE_KB
+
+SQLite page cache size in KiB (`256`–`65536`). Paired with `mmap_size = 0` for predictable RAM usage.
+
+```bash
+SQLITE_CACHE_KB=2000
+```
+
+Default: `2000`
+
+#### TOKIO_WORKER_THREADS
+
+Number of Tokio runtime worker threads (`1`–`64`). Defaults to at most `4` so high-core hosts do not inflate thread stack memory in small containers.
+
+```bash
+TOKIO_WORKER_THREADS=2
+```
+
+Default: `clamp(available_parallelism, 1, 4)` (fallback `2`)
+
+> **Low-memory Docker Compose profile**: Run `docker compose -f docker-compose.yml -f docker-compose.low-memory.yml up -d` to apply `256m` memory / `1.0` CPU limits and low-memory defaults for both backend and frontend.
+
 #### CSP_HEADER
 
 Override the Content-Security-Policy header for UI responses. Uses default if empty.

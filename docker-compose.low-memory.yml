@@ -1,0 +1,18 @@
+# Low-memory / low-spec cloud override profile.
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.low-memory.yml up -d
+#   docker compose -f docker-compose.images.yml -f docker-compose.low-memory.yml up -d
+services:
+  backend:
+    mem_limit: 256m
+    cpus: "1.0"
+    environment:
+      - TOKIO_WORKER_THREADS=2
+      - DB_MAX_CONNECTIONS=4
+      - SQLITE_CACHE_KB=2000
+      - RATE_LIMIT_MAX_BUCKETS=10000
+      - RUST_LOG=backend=info,tower_http=info
+
+  frontend:
+    mem_limit: 256m
+    cpus: "1.0"

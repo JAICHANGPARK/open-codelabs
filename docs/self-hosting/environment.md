@@ -227,6 +227,48 @@ RATE_LIMIT_UPLOAD_PER_MINUTE=20
 
 기본값: `20`
 
+#### RATE_LIMIT_MAX_BUCKETS
+
+인메모리 레이트 리미터의 최대 버킷(키) 수. 만료 항목 자동 정리 후에도 이 값을 초과하면 오래된 버킷부터 제거해 메모리 사용량을 제한합니다.
+
+```bash
+RATE_LIMIT_MAX_BUCKETS=10000
+```
+
+기본값: `10000`
+
+#### DB_MAX_CONNECTIONS
+
+DB 커넥션 풀 최대 연결 수 (최소 `1`, 최대 `64`). 저사양/저메모리 환경에서는 낮게 유지하는 것을 권장합니다.
+
+```bash
+DB_MAX_CONNECTIONS=4
+```
+
+기본값: SQLite `4`, PostgreSQL `5`
+
+#### SQLITE_CACHE_KB
+
+SQLite 페이지 캐시 크기(KiB, `256`–`65536`). `mmap_size = 0`과 함께 동작해 RAM 상한을 예측 가능하게 유지합니다.
+
+```bash
+SQLITE_CACHE_KB=2000
+```
+
+기본값: `2000`
+
+#### TOKIO_WORKER_THREADS
+
+백엔드 Tokio 런타임 워커 스레드 수 (`1`–`64`). 컨테이너 호스트 코어 수가 많아도 기본값은 최대 `4`로 제한됩니다.
+
+```bash
+TOKIO_WORKER_THREADS=2
+```
+
+기본값: `clamp(available_parallelism, 1, 4)` (감지 실패 시 `2`)
+
+> **저메모리 Docker Compose 프로파일**: `docker compose -f docker-compose.yml -f docker-compose.low-memory.yml up -d`로 backend/frontend 각 `256m`, `1.0` CPU 제한과 권장 기본값을 적용할 수 있습니다.
+
 #### CSP_HEADER
 
 UI 응답의 Content-Security-Policy 헤더를 오버라이드합니다. 비어있으면 기본값을 사용합니다.

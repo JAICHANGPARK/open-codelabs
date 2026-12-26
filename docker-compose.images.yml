@@ -7,6 +7,10 @@ services:
       - DATABASE_URL=${DATABASE_URL}
       - ADMIN_ID=${ADMIN_ID}
       - ADMIN_PW=${ADMIN_PW}
+      - DB_MAX_CONNECTIONS=${DB_MAX_CONNECTIONS:-4}
+      - SQLITE_CACHE_KB=${SQLITE_CACHE_KB:-2000}
+      - TOKIO_WORKER_THREADS=${TOKIO_WORKER_THREADS:-2}
+      - RUST_LOG=${RUST_LOG:-backend=info,tower_http=info}
     volumes:
       - ${DATA_VOLUME_PATH}/data:/app/data
       - ${DATA_VOLUME_PATH}/uploads:/app/static/uploads
