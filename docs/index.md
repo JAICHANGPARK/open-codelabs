@@ -59,7 +59,7 @@
 ## 기술 스택
 
 ### Frontend
-- **Framework**: SvelteKit 5 (Vite + TypeScript)
+- **Framework**: SvelteKit 3 + Svelte 5 (Vite 8 + TypeScript)
 - **Runtime**: Bun
 - **Styling**: Tailwind CSS 4.0
 - **State**: Svelte Runes
@@ -71,7 +71,7 @@
 ### Backend
 - **Language**: Rust
 - **Framework**: Axum (Tokio async runtime)
-- **Database**: SQLite with SQLx
+- **Database**: SQLite / PostgreSQL (SQLx)
 - **WebSocket**: Axum WebSocket support
 - **Serialization**: Serde (JSON)
 

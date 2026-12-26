@@ -1,6 +1,6 @@
 # 데이터베이스 스키마
 
-Open Codelabs의 SQLite 데이터베이스 스키마를 설명합니다.
+Open Codelabs의 SQLite 및 PostgreSQL 데이터베이스 스키마를 설명합니다.
 
 ## ERD (Entity Relationship Diagram)
 
@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS codelabs (
     quiz_enabled INTEGER DEFAULT 0,
     require_quiz INTEGER DEFAULT 0,
     require_feedback INTEGER DEFAULT 0,
+    require_submission INTEGER DEFAULT 0,
     guide_markdown TEXT
 );
 ```
@@ -64,6 +65,7 @@ CREATE TABLE IF NOT EXISTS codelabs (
 | `quiz_enabled` | INTEGER | 퀴즈 활성화 여부 | DEFAULT 0 |
 | `require_quiz` | INTEGER | 수료 시 퀴즈 통과 필수 여부 | DEFAULT 0 |
 | `require_feedback` | INTEGER | 수료 시 피드백 제출 필수 여부 | DEFAULT 0 |
+| `require_submission` | INTEGER | 수료 시 제출물 업로드 필수 여부 | DEFAULT 0 |
 | `guide_markdown` | TEXT | 준비 가이드 Markdown | - |
 
 ### steps
@@ -464,9 +466,24 @@ CREATE TABLE IF NOT EXISTS ai_conversations (
 | `model` | TEXT | 모델명 | - |
 | `created_at` | TIMESTAMP | 생성 시간 | DEFAULT CURRENT_TIMESTAMP |
 
+## 인덱스 및 쿼리 최적화
+
+SQLite(`backend/migrations/`)와 PostgreSQL(`backend/migrations-postgres/`) 모두 `20261226000000_query_optimization_indexes.sql` 마이그레이션을 통해 주요 `WHERE`/`ORDER BY` 패턴에 맞춘 **22개 복합 인덱스**를 적용합니다.
+
+- `codelabs(is_public)`, `steps(codelab_id, step_number)`
+- `attendees(codelab_id, name)`, `attendees(codelab_id, created_at)`
+- `help_requests(codelab_id, created_at)`, `chat_messages(codelab_id, created_at)`, `materials(codelab_id, created_at)`, `feedback(codelab_id, created_at)`
+- `quizzes(codelab_id, created_at)`, `quiz_submissions(codelab_id, attendee_id)`, `quiz_submissions(codelab_id, created_at)`
+- `submissions(codelab_id, attendee_id, created_at)`, `submissions(codelab_id, created_at)`
+- `audit_logs(created_at)`, `audit_logs(action, created_at)`, `audit_logs(codelab_id, action, created_at)`
+- `ai_conversations(codelab_id, created_at)`, `ai_threads(user_id, user_type, updated_at)`, `ai_threads(codelab_id)`, `ai_messages(thread_id, created_at)`
+- `inline_comment_threads(codelab_id, created_at)`, `inline_comment_messages(codelab_id, created_at)`
+
+SQLite 실행 시에는 `WAL`, `synchronous = NORMAL`, `busy_timeout = 5000`, `temp_store = MEMORY`, `cache_size = -SQLITE_CACHE_KB`(기본 `2000` KiB), `mmap_size = 0` PRAGMA가 자동 적용됩니다.
+
 ## 마이그레이션 목록
 
-시스템은 `sqlx`를 사용하여 데이터베이스 스키마를 관리합니다. `backend/migrations/` 폴더 내의 파일들은 다음 순서로 적용됩니다.
+시스템은 `sqlx`를 사용하여 데이터베이스 스키마를 관리합니다. `backend/migrations/`(SQLite) 및 `backend/migrations-postgres/`(PostgreSQL) 내의 파일들은 다음 순서로 적용됩니다.
 
 1. `20251226161500_init.sql`: 초기 테이블(codelabs, steps) 생성
 2. `20251226161600_attendees.sql`: 참가자, 도움 요청, 채팅 테이블 생성
@@ -487,4 +504,12 @@ CREATE TABLE IF NOT EXISTS ai_conversations (
 17. `20260129100000_add_workspace_structure_type.sql`: 워크스페이스 구조 유형 추가
 18. `20260130000000_add_email_to_attendees.sql`: 참가자 이메일 필드 추가
 19. `20260130010000_ai_conversations.sql`: AI 대화 테이블 생성
-20. `20260213200000_inline_comments.sql`: 인라인 코멘트 스레드/메시지 테이블 생성
+20. `20260202100000_ai_threads.sql`: AI 스레드/메시지 테이블 생성
+21. `20260204204500_add_usage_metadata_to_ai_messages.sql`: AI 토큰 사용량 메타데이터 필드 추가
+22. `20260208090000_submission_links.sql`: 링크 제출 유형 및 URL 필드 추가
+23. `20260208203903_add_sender_id_to_chat_messages.sql`: 채팅 발신자 ID 필드 추가
+24. `20260209210000_add_multiple_answers_to_quizzes.sql`: 퀴즈 복수 정답 필드 추가
+25. `20260209221500_add_require_submission_to_codelabs.sql`: 수료 시 제출 필수 필드 추가
+26. `20260213200000_inline_comments.sql`: 인라인 코멘트 스레드/메시지 테이블 생성
+27. `20260307190000_cli_auth_requests.sql`: CLI 브라우저 인증 요청 테이블 생성
+28. `20261226000000_query_optimization_indexes.sql`: 조회 성능 최적화용 복합 인덱스 22개 추가

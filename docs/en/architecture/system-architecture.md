@@ -50,7 +50,7 @@ This document describes the overall system architecture of Open Codelabs.
 ## Layered architecture
 
 ### Presentation layer (Frontend)
-- **SvelteKit 5**: SSR/SPA hybrid
+- **SvelteKit 3 + Svelte 5**: SSR/SPA hybrid
 - **Vite**: bundler and dev server
 - **Tailwind CSS**: styling
 - **WebSocket client**: real-time communication
@@ -62,7 +62,7 @@ This document describes the overall system architecture of Open Codelabs.
 - **WebSocket**: real-time server
 
 ### Data layer (Database)
-- **SQLite**: relational database
+- **SQLite / PostgreSQL**: relational database
 - **SQLx**: type-safe queries
 - **Migrations**: schema versioning
 

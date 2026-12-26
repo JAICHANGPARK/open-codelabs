@@ -187,19 +187,33 @@ Execution:
 bun test
 ```
 
-### 5. Code Quality Check
+### 5. Code Quality Check (Shift-Left)
+
+```bash
+# Enable local Git hooks (pre-commit / pre-push)
+bash scripts/install-hooks.sh
+
+# Full Shift-Left check (secret scan, fmt, clippy, tests, builds)
+bash scripts/shift-left-check.sh --full
+
+# Security audit (secret scan, cargo audit, bun audit)
+bash scripts/shift-left-check.sh --security
+```
+
+Or run targeted checks individually:
 
 ```bash
 # Backend
 cd backend
 cargo fmt --check
-cargo clippy
-cargo test
+cargo clippy --all-targets
+cargo test --locked
 
 # Frontend
 cd frontend
 bun run check
-bunx prettier --check src
+bun test
+bun run build
 ```
 
 ## Commit Rules
@@ -378,48 +392,15 @@ docker compose up -d
 \`\`\`
 ```
 
-## CI/CD (Future)
+## CI/CD (Shift-Left)
 
-### GitHub Actions
+The repository includes the following automated checks:
 
-`.github/workflows/ci.yml`:
-
-```yaml
-name: CI
-
-on:
-  push:
-    branches: [main, develop]
-  pull_request:
-    branches: [main]
-
-jobs:
-  backend:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v3
-      - uses: actions-rs/toolchain@v1
-        with:
-          toolchain: stable
-      - name: Check
-        run: cargo check
-      - name: Test
-        run: cargo test
-      - name: Clippy
-        run: cargo clippy -- -D warnings
-
-  frontend:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v3
-      - uses: oven-sh/setup-bun@v1
-      - name: Install
-        run: bun install
-      - name: Check
-        run: bun run check
-      - name: Test
-        run: bun test
-```
+- **`.github/workflows/quality.yml`**: runs `secret-scan`, `backend` (`fmt`, `clippy`, `test --locked`), `frontend` (`check`, `test`, `build`), `landing` (`check`, `build`), and `security-audit` (`cargo audit`, `bun audit`) on PRs, pushes to `main`, and weekly schedules
+- **`.github/workflows/ci.yml`**: builds and deploys MkDocs documentation to GitHub Pages
+- **`.github/dependabot.yml`**: weekly dependency update PRs for `cargo` (`/backend`), `npm` (`/frontend`, `/landing`), and `github-actions`
+- **`.github/PULL_REQUEST_TEMPLATE.md`**: PR checklist covering Shift-Left checks and secret hygiene
+- **`.githooks/pre-commit` · `.githooks/pre-push`**: enabled via `bash scripts/install-hooks.sh` (emergency bypass: `SKIP_SHIFT_LEFT=1`)
 
 ## Tips
 

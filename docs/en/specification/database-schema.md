@@ -1,6 +1,6 @@
 # Database Schema
 
-This document describes the SQLite schema used by Open Codelabs.
+This document describes the SQLite and PostgreSQL schema used by Open Codelabs.
 
 ## ERD (Entity Relationship Diagram)
 
@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS codelabs (
     quiz_enabled INTEGER DEFAULT 0,
     require_quiz INTEGER DEFAULT 0,
     require_feedback INTEGER DEFAULT 0,
+    require_submission INTEGER DEFAULT 0,
     guide_markdown TEXT
 );
 ```
@@ -64,6 +65,7 @@ CREATE TABLE IF NOT EXISTS codelabs (
 | `quiz_enabled` | INTEGER | Quiz enabled | DEFAULT 0 |
 | `require_quiz` | INTEGER | Require quiz to complete | DEFAULT 0 |
 | `require_feedback` | INTEGER | Require feedback to complete | DEFAULT 0 |
+| `require_submission` | INTEGER | Require submission upload to complete | DEFAULT 0 |
 | `guide_markdown` | TEXT | Prep guide Markdown | - |
 
 ### steps
@@ -464,9 +466,24 @@ CREATE TABLE IF NOT EXISTS ai_conversations (
 | `model` | TEXT | Model name | - |
 | `created_at` | TIMESTAMP | Created time | DEFAULT CURRENT_TIMESTAMP |
 
+## Indexes & Query Optimization
+
+Both SQLite (`backend/migrations/`) and PostgreSQL (`backend/migrations-postgres/`) apply **22 composite indexes** via `20261226000000_query_optimization_indexes.sql` tailored to hot `WHERE`/`ORDER BY` queries:
+
+- `codelabs(is_public)`, `steps(codelab_id, step_number)`
+- `attendees(codelab_id, name)`, `attendees(codelab_id, created_at)`
+- `help_requests(codelab_id, created_at)`, `chat_messages(codelab_id, created_at)`, `materials(codelab_id, created_at)`, `feedback(codelab_id, created_at)`
+- `quizzes(codelab_id, created_at)`, `quiz_submissions(codelab_id, attendee_id)`, `quiz_submissions(codelab_id, created_at)`
+- `submissions(codelab_id, attendee_id, created_at)`, `submissions(codelab_id, created_at)`
+- `audit_logs(created_at)`, `audit_logs(action, created_at)`, `audit_logs(codelab_id, action, created_at)`
+- `ai_conversations(codelab_id, created_at)`, `ai_threads(user_id, user_type, updated_at)`, `ai_threads(codelab_id)`, `ai_messages(thread_id, created_at)`
+- `inline_comment_threads(codelab_id, created_at)`, `inline_comment_messages(codelab_id, created_at)`
+
+On SQLite startup, the backend also configures `WAL`, `synchronous = NORMAL`, `busy_timeout = 5000`, `temp_store = MEMORY`, `cache_size = -SQLITE_CACHE_KB` (default `2000` KiB), and `mmap_size = 0`.
+
 ## Migration list
 
-The system uses `sqlx` to manage schema migrations. Files in `backend/migrations/` are applied in order:
+The system uses `sqlx` to manage schema migrations. Files in `backend/migrations/` (SQLite) and `backend/migrations-postgres/` (PostgreSQL) are applied in order:
 
 1. `20251226161500_init.sql`: create initial tables (codelabs, steps)
 2. `20251226161600_attendees.sql`: create attendees, help requests, chat tables
@@ -487,4 +504,12 @@ The system uses `sqlx` to manage schema migrations. Files in `backend/migrations
 17. `20260129100000_add_workspace_structure_type.sql`: add workspace structure type
 18. `20260130000000_add_email_to_attendees.sql`: add attendee email field
 19. `20260130010000_ai_conversations.sql`: create AI conversations table
-20. `20260213200000_inline_comments.sql`: create inline comment thread/message tables
+20. `20260202100000_ai_threads.sql`: create AI threads and messages tables
+21. `20260204204500_add_usage_metadata_to_ai_messages.sql`: add AI token usage metadata columns
+22. `20260208090000_submission_links.sql`: add submission link type and URL columns
+23. `20260208203903_add_sender_id_to_chat_messages.sql`: add sender ID to chat messages
+24. `20260209210000_add_multiple_answers_to_quizzes.sql`: add multiple-answer support to quizzes
+25. `20260209221500_add_require_submission_to_codelabs.sql`: add required-submission flag to codelabs
+26. `20260213200000_inline_comments.sql`: create inline comment thread/message tables
+27. `20260307190000_cli_auth_requests.sql`: create CLI browser auth request table
+28. `20261226000000_query_optimization_indexes.sql`: add 22 composite query-optimization indexes

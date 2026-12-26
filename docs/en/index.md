@@ -59,7 +59,7 @@ This project is an interactive hands-on platform where educators (Facilitators) 
 ## Tech Stack
 
 ### Frontend
-- **Framework**: SvelteKit 5 (Vite + TypeScript)
+- **Framework**: SvelteKit 3 + Svelte 5 (Vite 8 + TypeScript)
 - **Runtime**: Bun
 - **Styling**: Tailwind CSS 4.0
 - **State**: Svelte Runes
@@ -71,7 +71,7 @@ This project is an interactive hands-on platform where educators (Facilitators) 
 ### Backend
 - **Language**: Rust
 - **Framework**: Axum (Tokio async runtime)
-- **Database**: SQLite with SQLx
+- **Database**: SQLite / PostgreSQL (SQLx)
 - **WebSocket**: Axum WebSocket support
 - **Serialization**: Serde (JSON)
 

@@ -50,7 +50,7 @@ Open Codelabs의 전체 시스템 아키텍처를 설명합니다.
 ## 레이어 아키텍처
 
 ### Presentation Layer (Frontend)
-- **SvelteKit 5**: SSR/SPA 하이브리드
+- **SvelteKit 3 + Svelte 5**: SSR/SPA 하이브리드
 - **Vite**: 번들링 및 개발 서버
 - **Tailwind CSS**: 스타일링
 - **WebSocket Client**: 실시간 통신
@@ -62,7 +62,7 @@ Open Codelabs의 전체 시스템 아키텍처를 설명합니다.
 - **WebSocket**: 실시간 서버
 
 ### Data Layer (Database)
-- **SQLite**: 관계형 데이터베이스
+- **SQLite / PostgreSQL**: 관계형 데이터베이스
 - **SQLx**: 타입 안전 쿼리
 - **Migrations**: 스키마 버전 관리
 

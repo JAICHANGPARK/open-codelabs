@@ -187,19 +187,33 @@ describe('NewFeature', () => {
 bun test
 ```
 
-### 5. 코드 품질 확인
+### 5. 코드 품질 확인 (Shift-Left)
+
+```bash
+# 로컬 Git 훅 활성화 (pre-commit / pre-push)
+bash scripts/install-hooks.sh
+
+# 전체 Shift-Left 검사 (시크릿 스캔, fmt, clippy, 테스트, 빌드)
+bash scripts/shift-left-check.sh --full
+
+# 보안 감사 (시크릿 스캔, cargo audit, bun audit)
+bash scripts/shift-left-check.sh --security
+```
+
+개별 실행이 필요할 때:
 
 ```bash
 # Backend
 cd backend
 cargo fmt --check
-cargo clippy
-cargo test
+cargo clippy --all-targets
+cargo test --locked
 
 # Frontend
 cd frontend
 bun run check
-bunx prettier --check src
+bun test
+bun run build
 ```
 
 ## 커밋 규칙
@@ -378,48 +392,15 @@ docker compose up -d
 \`\`\`
 ```
 
-## CI/CD (향후)
+## CI/CD (Shift-Left)
 
-### GitHub Actions
+저장소에는 다음 자동화 파이프라인이 구성되어 있습니다:
 
-`.github/workflows/ci.yml`:
-
-```yaml
-name: CI
-
-on:
-  push:
-    branches: [main, develop]
-  pull_request:
-    branches: [main]
-
-jobs:
-  backend:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v3
-      - uses: actions-rs/toolchain@v1
-        with:
-          toolchain: stable
-      - name: Check
-        run: cargo check
-      - name: Test
-        run: cargo test
-      - name: Clippy
-        run: cargo clippy -- -D warnings
-
-  frontend:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v3
-      - uses: oven-sh/setup-bun@v1
-      - name: Install
-        run: bun install
-      - name: Check
-        run: bun run check
-      - name: Test
-        run: bun test
-```
+- **`.github/workflows/quality.yml`**: PR / `main` push / 주간 스케줄에서 `secret-scan`, `backend`(`fmt`, `clippy`, `test --locked`), `frontend`(`check`, `test`, `build`), `landing`(`check`, `build`), `security-audit`(`cargo audit`, `bun audit`) 실행
+- **`.github/workflows/ci.yml`**: MkDocs 문서 빌드 및 GitHub Pages 배포
+- **`.github/dependabot.yml`**: `cargo`(`/backend`), `npm`(`/frontend`, `/landing`), `github-actions` 주간 자동 업데이트
+- **`.github/PULL_REQUEST_TEMPLATE.md`**: Shift-Left 검증 및 보안 체크리스트 포함
+- **`.githooks/pre-commit` · `.githooks/pre-push`**: `bash scripts/install-hooks.sh`로 활성화 (긴급 우회: `SKIP_SHIFT_LEFT=1`)
 
 ## 팁
 

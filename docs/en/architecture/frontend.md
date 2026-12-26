@@ -1,6 +1,6 @@
 # Frontend Architecture
 
-This document describes the SvelteKit 5 frontend architecture.
+This document describes the SvelteKit 3 + Svelte 5 (Vite 8) frontend architecture.
 
 ## Directory structure
 
@@ -26,6 +26,10 @@ frontend/src/
 |   |-- api-backend.ts       # backend API
 |   |-- api-firebase.ts      # Firebase API
 |   |-- api-supabase.ts      # Supabase API
+|   |-- api-runtime-backend.ts
+|   |-- api-runtime-firebase.ts
+|   |-- api-runtime-supabase.ts
+|   |-- highlight.ts         # curated highlight.js setup
 |   |-- components/          # shared components
 |   |-- i18n/                # i18n resources
 |   |-- types.ts             # shared types
@@ -48,13 +52,18 @@ frontend/src/
 File-based routing (SvelteKit).
 
 ### 2. State management
-Svelte stores and context.
+Svelte 5 Runes (`$state`, `$derived`, `$effect`) and context.
 
 ### 3. API communication
 Fetch API wrapper.
 
 ### 4. Real-time updates
 WebSocket client.
+
+### 5. Performance & Low-Memory Optimizations
+- **Curated syntax highlighting**: `src/lib/highlight.ts` bundles `highlight.js/lib/common` (37 languages) plus `dart`, `dockerfile`, `protobuf`, and `svelte` alias instead of all 192 languages.
+- **On-demand dynamic imports**: `html2pdf.js`, `html-docx-js-typescript`, `jszip`, and `codelabs.csv` are lazy-loaded via `import()` only when needed.
+- **Low-memory runtime**: production Docker entrypoint runs `bun --smol`.
 
 ## Next steps
 

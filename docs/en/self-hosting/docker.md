@@ -12,23 +12,40 @@ The project's `docker-compose.yml` file:
 services:
   backend:
     build: ./backend
+    image: open-codelabs-backend
+    container_name: open-codelabs-backend
     ports:
       - "8080:8080"
     environment:
-      - DATABASE_URL=sqlite:/app/data/sqlite.db?mode=rwc
-      - ADMIN_ID=admin
-      - ADMIN_PW=admin123
+      - DATABASE_URL=${DATABASE_URL}
+      - ADMIN_ID=${ADMIN_ID}
+      - ADMIN_PW=${ADMIN_PW}
+      - DB_MAX_CONNECTIONS=${DB_MAX_CONNECTIONS:-4}
+      - SQLITE_CACHE_KB=${SQLITE_CACHE_KB:-2000}
+      - TOKIO_WORKER_THREADS=${TOKIO_WORKER_THREADS:-2}
+      - RUST_LOG=${RUST_LOG:-backend=info,tower_http=info}
     volumes:
-      - ./backend/data:/app/data
+      - ${DATA_VOLUME_PATH}/data:/app/data
+      - ${DATA_VOLUME_PATH}/uploads:/app/static/uploads
+      - ${DATA_VOLUME_PATH}/workspaces:/app/workspaces
 
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: ${VITE_API_URL}
+        VITE_ADMIN_ENCRYPTION_PASSWORD: ${ADMIN_PW}
+    image: open-codelabs-frontend
+    container_name: open-codelabs-frontend
     ports:
-      - "5173:5173"
+      - "${FRONTEND_PORT}:${FRONTEND_PORT}"
     environment:
-      - VITE_API_URL=http://backend:8080
-      - PORT=5173
-      - HOST=0.0.0.0
+      - VITE_API_URL=${VITE_API_URL}
+      - VITE_ADMIN_ENCRYPTION_PASSWORD=${ADMIN_PW}
+      - PORT=${FRONTEND_PORT}
+      - HOST=${FRONTEND_HOST}
+      - PROTOCOL_HEADER=x-forwarded-proto
+      - HOST_HEADER=x-forwarded-host
     depends_on:
       - backend
 ```
@@ -42,6 +59,9 @@ docker compose up --build
 # Run in the background
 docker compose up -d
 
+# Low-memory cloud / low-spec profile (256m RAM / 1.0 CPU per service)
+docker compose -f docker-compose.yml -f docker-compose.low-memory.yml up -d
+
 # View logs
 docker compose logs -f
 
@@ -50,7 +70,7 @@ docker compose down
 ```
 
 !!! note
-    Depending on your environment, you may need to use `docker compose` instead of `docker compose`.
+    Depending on your environment, you may need to use `docker-compose` instead of `docker compose`.
 
 ## Use GitHub Container Registry images
 
@@ -89,92 +109,79 @@ docker compose -f docker-compose.images.yml up -d
 `backend/Dockerfile`:
 
 ```dockerfile
-# Multi-stage build for optimal image size
-FROM rust:1.75 AS builder
+FROM rust:1-slim-bookworm AS builder
 
 WORKDIR /app
+RUN apt-get update && apt-get install -y pkg-config libssl-dev cmake build-essential && rm -rf /var/lib/apt/lists/*
 
-# Copy manifest files
 COPY Cargo.toml Cargo.lock ./
+# Create dummy lib/bin targets to warm the dependency cache
+RUN mkdir -p src/bin && \
+    touch src/lib.rs && \
+    echo "fn main() {}" > src/main.rs && \
+    echo "fn main() {}" > src/bin/local_bench.rs && \
+    echo "fn main() {}" > src/bin/oc.rs && \
+    echo "fn main() {}" > src/bin/ops_bench.rs && \
+    echo "fn main() {}" > src/bin/ws_bench.rs
+RUN cargo build --release
+RUN rm -rf src target/release/deps/libbackend* target/release/deps/backend* target/release/deps/oc* target/release/deps/local_bench* target/release/deps/ops_bench* target/release/deps/ws_bench*
 
-# Copy source code
 COPY src ./src
 COPY migrations ./migrations
-
-# Build in release mode
+COPY migrations-postgres ./migrations-postgres
 RUN cargo build --release
 
-# Runtime stage
 FROM debian:bookworm-slim
-
+RUN apt-get update && apt-get install -y libssl3 ca-certificates git tar && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
+RUN mkdir -p /app/data /app/static/uploads /app/workspaces && chmod -R 777 /app/static /app/data /app/workspaces
+COPY --from=builder /app/target/release/backend /usr/local/bin/backend
 
-# Install required libraries
-RUN apt-get update && apt-get install -y \
-    libsqlite3-0 \
-    ca-certificates \
-    && rm -rf /var/lib/apt/lists/*
-
-# Copy compiled binary from builder
-COPY --from=builder /app/target/release/backend /app/backend
-
-# Copy migrations
-COPY --from=builder /app/migrations /app/migrations
-
-# Create data directory
-RUN mkdir -p /app/data
-
-# Expose port
 EXPOSE 8080
-
-# Run the application
-CMD ["./backend"]
+CMD ["backend"]
 ```
 
 ### Key points
 
 - **Multi-stage build**: minimize final image size
-- **Release mode**: optimized binary
+- **Release mode**: `[profile.release]` (`opt-level = "s"`, `lto = "thin"`, `codegen-units = 1`, `strip = "symbols"`)
 - **Runtime-only dependencies**: no Rust compiler needed
-- **Migrations included**: auto DB initialization
+- **SQLite / PostgreSQL migrations included**: auto DB initialization
 
 ## Frontend Dockerfile
 
 `frontend/Dockerfile`:
 
 ```dockerfile
-FROM oven/bun:1 AS builder
+FROM oven/bun:1 AS base
+WORKDIR /usr/src/app
 
-WORKDIR /app
+FROM base AS install
+RUN mkdir -p /temp/dev /temp/prod
+COPY package.json bun.lock /temp/dev/
+RUN cd /temp/dev && bun install --frozen-lockfile
+COPY package.json bun.lock /temp/prod/
+RUN cd /temp/prod && bun install --frozen-lockfile --production
 
-# Copy package files
-COPY package.json bun.lock ./
-
-# Install dependencies
-RUN bun install --frozen-lockfile
-
-# Copy source code
+FROM base AS prerelease
+ARG VITE_API_URL
+ARG VITE_ADMIN_ENCRYPTION_PASSWORD
+ENV VITE_API_URL=${VITE_API_URL}
+ENV VITE_ADMIN_ENCRYPTION_PASSWORD=${VITE_ADMIN_ENCRYPTION_PASSWORD}
+COPY --from=install /temp/dev/node_modules node_modules
 COPY . .
-
-# Build the application
+ENV NODE_ENV=production
+RUN bun run prepare
 RUN bun run build
 
-# Runtime stage
-FROM oven/bun:1-slim
+FROM base AS release
+COPY --from=install /temp/prod/node_modules node_modules
+COPY --from=prerelease /usr/src/app/build build
+COPY --from=prerelease /usr/src/app/package.json .
 
-WORKDIR /app
-
-# Copy built files
-COPY --from=builder /app/build ./build
-COPY --from=builder /app/package.json ./
-
-# Install production dependencies only
-RUN bun install --production
-
-EXPOSE 5173
-
-# Run with bun
-CMD ["bun", "run", "build/index.js"]
+USER bun
+EXPOSE 5173/tcp
+ENTRYPOINT [ "bun", "--smol", "run", "build/index.js" ]
 ```
 
 ## Environment variables
