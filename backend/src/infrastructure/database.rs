@@ -463,4 +463,56 @@ mod tests {
             .unwrap();
         assert!(cache_size < 0);
     }
+
+    #[tokio::test]
+    async fn test_query_optimization_indexes_used_by_planner() {
+        use sqlx::Row;
+
+        sqlx::any::install_default_drivers();
+        let temp_dir = tempfile::tempdir().unwrap();
+        let db_path = temp_dir.path().join("explain.db");
+        let db_url = format!("sqlite:{}?mode=rwc", db_path.display());
+        let pool = AnyPoolOptions::new()
+            .max_connections(1)
+            .connect(&db_url)
+            .await
+            .unwrap();
+
+        configure_database(&pool, DbKind::Sqlite)
+            .await
+            .expect("sqlite pragmas");
+        run_migrations(&pool, DbKind::Sqlite)
+            .await
+            .expect("migrations");
+
+        let queries = [
+            "EXPLAIN QUERY PLAN SELECT * FROM steps WHERE codelab_id = 'c1' ORDER BY step_number",
+            "EXPLAIN QUERY PLAN SELECT * FROM attendees WHERE codelab_id = 'c1' AND name = 'alice'",
+            "EXPLAIN QUERY PLAN SELECT * FROM chat_messages WHERE codelab_id = 'c1' ORDER BY created_at ASC",
+            "EXPLAIN QUERY PLAN SELECT * FROM help_requests WHERE codelab_id = 'c1' ORDER BY created_at DESC",
+            "EXPLAIN QUERY PLAN SELECT 1 FROM submissions WHERE codelab_id = 'c1' AND attendee_id = 'a1' LIMIT 1",
+            "EXPLAIN QUERY PLAN SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 100 OFFSET 0",
+            "EXPLAIN QUERY PLAN SELECT * FROM ai_conversations WHERE codelab_id = 'c1' ORDER BY created_at DESC",
+        ];
+
+        for sql in queries {
+            let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+            let details: Vec<String> = rows
+                .iter()
+                .map(|row| row.try_get::<String, _>(3).unwrap_or_default())
+                .collect();
+            let joined = details.join(" | ");
+            assert!(
+                joined.contains("USING INDEX") || joined.contains("USING COVERING INDEX"),
+                "expected index usage for `{sql}`, got: {joined}"
+            );
+            assert!(
+                !joined.contains("USE TEMP B-TREE FOR ORDER BY"),
+                "unexpected temp B-tree sort for `{sql}`, got: {joined}"
+            );
+        }
+    }
 }
