@@ -2,7 +2,11 @@
 
 use dashmap::DashMap;
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
+
+const DEFAULT_MAX_BUCKETS: usize = 10_000;
+const PRUNE_INTERVAL_CHECKS: u64 = 256;
 
 /// Environment-backed limits for the middleware's request buckets.
 #[derive(Debug, Clone)]
@@ -49,35 +53,108 @@ impl RateLimitConfig {
 /// In-memory sliding-window rate limiter keyed by bucket and client identity.
 #[derive(Debug)]
 pub struct RateLimiter {
-    store: DashMap<String, VecDeque<Instant>>,
+    store: DashMap<String, (Duration, VecDeque<Instant>)>,
+    max_buckets: usize,
+    checks: AtomicU64,
+}
+
+impl Default for RateLimiter {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl RateLimiter {
-    /// Creates an empty limiter store.
+    /// Creates an empty limiter store bounded by `RATE_LIMIT_MAX_BUCKETS` (default `10_000`).
     pub fn new() -> Self {
+        let max_buckets = env_usize("RATE_LIMIT_MAX_BUCKETS", DEFAULT_MAX_BUCKETS, 100);
+        Self::with_max_buckets(max_buckets)
+    }
+
+    /// Creates an empty limiter store with an explicit bucket cap.
+    pub fn with_max_buckets(max_buckets: usize) -> Self {
         Self {
             store: DashMap::new(),
+            max_buckets: max_buckets.max(1),
+            checks: AtomicU64::new(0),
+        }
+    }
+
+    /// Returns the number of tracked bucket keys.
+    pub fn len(&self) -> usize {
+        self.store.len()
+    }
+
+    /// Returns `true` when no bucket keys are currently tracked.
+    pub fn is_empty(&self) -> bool {
+        self.store.is_empty()
+    }
+
+    /// Evicts bucket keys whose newest recorded timestamp has expired past their window.
+    pub fn prune_expired(&self) -> usize {
+        let now = Instant::now();
+        let before = self.store.len();
+        self.store.retain(|_, (window, timestamps)| {
+            while let Some(front) = timestamps.front() {
+                if now.duration_since(*front) > *window {
+                    timestamps.pop_front();
+                } else {
+                    break;
+                }
+            }
+            !timestamps.is_empty()
+        });
+        before.saturating_sub(self.store.len())
+    }
+
+    fn enforce_cap(&self) {
+        if self.store.len() < self.max_buckets {
+            return;
+        }
+        self.prune_expired();
+        if self.store.len() < self.max_buckets {
+            return;
+        }
+        // Evict up to 10% (at least 1) entries to keep memory strictly bounded under IP floods.
+        let to_evict = (self.max_buckets / 10).max(1);
+        let keys: Vec<String> = self
+            .store
+            .iter()
+            .take(to_evict)
+            .map(|entry| entry.key().clone())
+            .collect();
+        for key in keys {
+            self.store.remove(&key);
         }
     }
 
     /// Returns `true` when a request fits inside the configured window.
     pub fn check(&self, key: &str, limit: u32, window: Duration) -> bool {
+        let count = self.checks.fetch_add(1, Ordering::Relaxed);
+        if count.is_multiple_of(PRUNE_INTERVAL_CHECKS) {
+            self.prune_expired();
+        }
+        if !self.store.contains_key(key) && self.store.len() >= self.max_buckets {
+            self.enforce_cap();
+        }
+
         let now = Instant::now();
         let mut entry = self
             .store
             .entry(key.to_string())
-            .or_insert_with(VecDeque::new);
-        while let Some(front) = entry.front() {
+            .or_insert_with(|| (window, VecDeque::new()));
+        entry.0 = window;
+        while let Some(front) = entry.1.front() {
             if now.duration_since(*front) > window {
-                entry.pop_front();
+                entry.1.pop_front();
             } else {
                 break;
             }
         }
-        if entry.len() >= limit as usize {
+        if entry.1.len() >= limit as usize {
             return false;
         }
-        entry.push_back(now);
+        entry.1.push_back(now);
         true
     }
 }
@@ -87,6 +164,14 @@ fn env_u32(key: &str, default: u32) -> u32 {
         .ok()
         .and_then(|value| value.parse::<u32>().ok())
         .unwrap_or(default)
+}
+
+fn env_usize(key: &str, default: usize, min: usize) -> usize {
+    std::env::var(key)
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+        .unwrap_or(default)
+        .max(min)
 }
 
 #[cfg(test)]
@@ -112,6 +197,29 @@ mod tests {
         assert!(limiter.check(key, 1, window));
         tokio::time::sleep(Duration::from_millis(3)).await;
         assert!(limiter.check(key, 1, window));
+    }
+
+    #[tokio::test]
+    async fn prune_expired_removes_stale_buckets() {
+        let limiter = RateLimiter::with_max_buckets(100);
+        assert!(limiter.check("stale:1", 5, Duration::from_millis(5)));
+        assert!(limiter.check("fresh:1", 5, Duration::from_secs(60)));
+        assert_eq!(limiter.len(), 2);
+
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        let removed = limiter.prune_expired();
+        assert_eq!(removed, 1);
+        assert_eq!(limiter.len(), 1);
+    }
+
+    #[test]
+    fn enforces_max_buckets_cap() {
+        let limiter = RateLimiter::with_max_buckets(10);
+        for i in 0..50 {
+            let key = format!("ip:{i}");
+            assert!(limiter.check(&key, 5, Duration::from_secs(60)));
+        }
+        assert!(limiter.len() <= 10);
     }
 
     #[test]

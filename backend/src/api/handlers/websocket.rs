@@ -124,7 +124,7 @@ async fn handle_socket(
         .channels
         .entry(codelab_id.clone())
         .or_insert_with(|| {
-            let (tx, _) = broadcast::channel(100);
+            let (tx, _) = broadcast::channel(64);
             tx
         })
         .clone();
@@ -381,6 +381,8 @@ async fn handle_socket(
     }
     send_task.abort();
     recv_task.abort();
+    let _ = send_task.await;
+    let _ = recv_task.await;
 
     // Cleanup and broadcast leave
     cleanup_session(&state, &codelab_id, &user_id, &session_id);
@@ -391,6 +393,10 @@ async fn handle_socket(
     let session_key = (codelab_id.clone(), user_id.clone());
     let is_last_session = !state.sessions.contains_key(&session_key);
 
+    if role == Role::Admin && is_last_session {
+        state.active_screen_shares.remove(&codelab_id);
+    }
+
     if role == Role::Attendee && is_last_session {
         let payload = serde_json::json!({
             "type": "attendee_left",
@@ -399,6 +405,16 @@ async fn handle_socket(
         .to_string();
         let _ = tx_broadcast.send(payload);
     }
+
+    drop(tx_broadcast);
+    cleanup_empty_channel(&state, &codelab_id);
+}
+
+/// Remove a codelab broadcast channel when no active receivers remain.
+fn cleanup_empty_channel(state: &Arc<AppState>, codelab_id: &str) {
+    state
+        .channels
+        .remove_if(codelab_id, |_, tx| tx.receiver_count() == 0);
 }
 
 /// Remove a specific session from the sessions map
@@ -475,5 +491,22 @@ mod tests {
         let state = make_state().await;
         cleanup_session(&state, "missing-lab", "missing-user", "missing-session");
         assert!(state.sessions.is_empty());
+    }
+
+    #[tokio::test]
+    async fn cleanup_empty_channel_removes_only_idle_channels() {
+        let state = make_state().await;
+        let (idle_tx, _idle_rx) = broadcast::channel(8);
+        drop(_idle_rx);
+        let (active_tx, _active_rx) = broadcast::channel(8);
+
+        state.channels.insert("idle-lab".to_string(), idle_tx);
+        state.channels.insert("active-lab".to_string(), active_tx);
+
+        cleanup_empty_channel(&state, "idle-lab");
+        cleanup_empty_channel(&state, "active-lab");
+
+        assert!(!state.channels.contains_key("idle-lab"));
+        assert!(state.channels.contains_key("active-lab"));
     }
 }

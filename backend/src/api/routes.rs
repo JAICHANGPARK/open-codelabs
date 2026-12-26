@@ -47,7 +47,14 @@ use axum::{
     Router,
 };
 use std::sync::Arc;
+use tower_http::compression::{
+    predicate::{DefaultPredicate, NotForContentType, Predicate},
+    CompressionLayer,
+};
 use tower_http::services::ServeDir;
+
+const DEFAULT_API_BODY_LIMIT: usize = 16 * 1024 * 1024;
+const LARGE_UPLOAD_BODY_LIMIT: usize = 200 * 1024 * 1024;
 
 fn auth_routes() -> Router<Arc<AppState>> {
     Router::new()
@@ -68,8 +75,14 @@ fn admin_routes() -> Router<Arc<AppState>> {
         .route("/api/admin/updates", get(check_updates))
         .route("/api/admin/audit-logs", get(get_audit_logs))
         .route("/api/admin/backup/export", get(export_backup))
-        .route("/api/admin/backup/inspect", post(inspect_backup))
-        .route("/api/admin/backup/restore", post(restore_backup))
+        .route(
+            "/api/admin/backup/inspect",
+            post(inspect_backup).layer(DefaultBodyLimit::max(LARGE_UPLOAD_BODY_LIMIT)),
+        )
+        .route(
+            "/api/admin/backup/restore",
+            post(restore_backup).layer(DefaultBodyLimit::max(LARGE_UPLOAD_BODY_LIMIT)),
+        )
 }
 
 fn codelab_routes() -> Router<Arc<AppState>> {
@@ -85,7 +98,10 @@ fn codelab_routes() -> Router<Arc<AppState>> {
         .route("/api/codelabs/{id}/copy", post(copy_codelab))
         .route("/api/codelabs/{id}/steps", put(update_codelab_steps))
         .route("/api/codelabs/{id}/export", get(export_codelab))
-        .route("/api/codelabs/import", post(import_codelab))
+        .route(
+            "/api/codelabs/import",
+            post(import_codelab).layer(DefaultBodyLimit::max(LARGE_UPLOAD_BODY_LIMIT)),
+        )
         .route("/api/codelabs/{id}/register", post(register_attendee))
         .route("/api/codelabs/{id}/complete", post(complete_codelab))
         .route("/api/codelabs/{id}/attendees", get(get_attendees))
@@ -122,7 +138,7 @@ fn codelab_routes() -> Router<Arc<AppState>> {
         .route("/api/codelabs/{id}/submissions", get(get_submissions))
         .route(
             "/api/codelabs/{id}/attendees/{attendee_id}/submissions",
-            post(submit_file),
+            post(submit_file).layer(DefaultBodyLimit::max(LARGE_UPLOAD_BODY_LIMIT)),
         )
         .route(
             "/api/codelabs/{id}/attendees/{attendee_id}/submissions/link",
@@ -155,6 +171,7 @@ fn upload_routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/api/upload/image", post(upload_image))
         .route("/api/upload/material", post(upload_material_file))
+        .layer(DefaultBodyLimit::max(LARGE_UPLOAD_BODY_LIMIT))
 }
 
 fn ai_routes() -> Router<Arc<AppState>> {
@@ -215,6 +232,9 @@ fn codeserver_routes() -> Router<Arc<AppState>> {
 /// The router mounts all API groups, serves static assets, and attaches the
 /// security, CSRF, and rate-limiting middleware layers shared across requests.
 pub fn create_router(state: Arc<AppState>) -> Router {
+    let compression = CompressionLayer::new()
+        .compress_when(DefaultPredicate::new().and(NotForContentType::new("text/event-stream")));
+
     auth_routes()
         .merge(admin_routes())
         .merge(codelab_routes())
@@ -224,7 +244,8 @@ pub fn create_router(state: Arc<AppState>) -> Router {
         .merge(codeserver_routes())
         .nest_service("/assets", ServeDir::new("static/assets"))
         .fallback_service(ServeDir::new("static"))
-        .layer(DefaultBodyLimit::max(200 * 1024 * 1024))
+        .layer(DefaultBodyLimit::max(DEFAULT_API_BODY_LIMIT))
+        .layer(compression)
         .layer(middleware::from_fn_with_state(
             state.clone(),
             rate_limit_middleware,

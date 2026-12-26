@@ -235,6 +235,39 @@ pub fn ensure_sqlite_directory(database_url: &str) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Applies low-memory, WAL-friendly SQLite pragmas when using SQLite.
+pub async fn configure_database(pool: &AnyPool, db_kind: DbKind) -> Result<(), sqlx::Error> {
+    if db_kind != DbKind::Sqlite {
+        return Ok(());
+    }
+
+    let cache_kb = std::env::var("SQLITE_CACHE_KB")
+        .ok()
+        .and_then(|value| value.parse::<i64>().ok())
+        .unwrap_or(2000)
+        .clamp(256, 65_536);
+
+    sqlx::query("PRAGMA journal_mode = WAL;")
+        .execute(pool)
+        .await?;
+    sqlx::query("PRAGMA synchronous = NORMAL;")
+        .execute(pool)
+        .await?;
+    sqlx::query("PRAGMA busy_timeout = 5000;")
+        .execute(pool)
+        .await?;
+    sqlx::query("PRAGMA temp_store = MEMORY;")
+        .execute(pool)
+        .await?;
+    let cache_pragma = format!("PRAGMA cache_size = -{cache_kb};");
+    sqlx::query(sqlx::AssertSqlSafe(cache_pragma))
+        .execute(pool)
+        .await?;
+    sqlx::query("PRAGMA mmap_size = 0;").execute(pool).await?;
+
+    Ok(())
+}
+
 /// Runs the migration set for the active database backend.
 pub async fn run_migrations(
     pool: &AnyPool,
@@ -400,5 +433,34 @@ mod tests {
         ensure_sqlite_directory("sqlite::memory:").expect("memory sqlite is fine");
         ensure_sqlite_directory("postgres://localhost/db").expect("non-sqlite is ignored");
         ensure_sqlite_directory("sqlite:/").expect("root path is fine");
+    }
+
+    #[tokio::test]
+    async fn test_configure_database_applies_sqlite_pragmas() {
+        sqlx::any::install_default_drivers();
+        let temp_dir = tempfile::tempdir().unwrap();
+        let db_path = temp_dir.path().join("test.db");
+        let db_url = format!("sqlite:{}?mode=rwc", db_path.display());
+        let pool = AnyPoolOptions::new()
+            .max_connections(1)
+            .connect(&db_url)
+            .await
+            .unwrap();
+
+        configure_database(&pool, DbKind::Sqlite)
+            .await
+            .expect("sqlite pragmas should apply cleanly");
+
+        let journal_mode: String = sqlx::query_scalar("PRAGMA journal_mode;")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(journal_mode.to_ascii_lowercase(), "wal");
+
+        let cache_size: i64 = sqlx::query_scalar("PRAGMA cache_size;")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert!(cache_size < 0);
     }
 }
