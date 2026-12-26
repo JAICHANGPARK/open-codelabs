@@ -557,7 +557,7 @@ pub async fn get_chat_history(
     session: AuthSession,
 ) -> Result<Json<Vec<ChatMessageRow>>, (StatusCode, String)> {
     let claims = session.claims.ok_or_else(unauthorized)?;
-    let codelab = sqlx::query_as::<_, Codelab>(&state.q("SELECT * FROM codelabs WHERE id = ?"))
+    let codelab_id: String = sqlx::query_scalar(&state.q("SELECT id FROM codelabs WHERE id = ?"))
         .bind(&id)
         .fetch_optional(&state.pool)
         .await
@@ -566,7 +566,7 @@ pub async fn get_chat_history(
 
     if claims.role == "admin" {
         // allowed
-    } else if claims.role == "attendee" && claims.codelab_id.as_deref() == Some(codelab.id.as_str())
+    } else if claims.role == "attendee" && claims.codelab_id.as_deref() == Some(codelab_id.as_str())
     {
         // allowed
     } else {

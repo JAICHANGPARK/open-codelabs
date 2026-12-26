@@ -369,28 +369,29 @@ pub async fn complete_codelab(
     }
     let attendee_id = attendee.sub;
 
-    // Check if submission is required
-    let codelab = sqlx::query_as::<_, Codelab>(&state.q("SELECT * FROM codelabs WHERE id = ?"))
+    // Check if submission is required (fetch only the required flag)
+    let require_submission: i32 =
+        sqlx::query_scalar(&state.q("SELECT require_submission FROM codelabs WHERE id = ?"))
+            .bind(&id)
+            .fetch_optional(&state.pool)
+            .await
+            .map_err(internal_error)?
+            .ok_or((StatusCode::NOT_FOUND, "Codelab not found".to_string()))?;
+
+    let has_submission = if require_submission != 0 {
+        sqlx::query(
+            &state.q("SELECT 1 FROM submissions WHERE codelab_id = ? AND attendee_id = ? LIMIT 1"),
+        )
         .bind(&id)
+        .bind(&attendee_id)
         .fetch_optional(&state.pool)
         .await
         .map_err(internal_error)?
-        .ok_or((StatusCode::NOT_FOUND, "Codelab not found".to_string()))?;
-
-    let submission_count = if codelab.require_submission != 0 {
-        let row: (i64,) = sqlx::query_as(
-            &state.q("SELECT COUNT(*) FROM submissions WHERE attendee_id = ? AND codelab_id = ?"),
-        )
-        .bind(&attendee_id)
-        .bind(&id)
-        .fetch_one(&state.pool)
-        .await
-        .map_err(internal_error)?;
-        row.0
+        .is_some()
     } else {
-        1
+        true
     };
-    if submission_count == 0 {
+    if !has_submission {
         return Err((StatusCode::BAD_REQUEST, "SUBMISSION_REQUIRED".to_string()));
     }
 

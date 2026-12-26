@@ -54,34 +54,76 @@ pub async fn get_inline_comments(
         .map(validate_target_type)
         .transpose()?;
 
-    let mut threads = sqlx::query_as::<_, InlineCommentThread>(&state.q(
+    let mut thread_sql = String::from(
         "SELECT id, codelab_id, anchor_key, target_type, target_step_id, start_offset, end_offset, selected_text, content_hash, created_by_attendee_id, CAST(created_at AS TEXT) as created_at
          FROM inline_comment_threads
-         WHERE codelab_id = ?
-         ORDER BY created_at ASC",
-    ))
-    .bind(&id)
-    .fetch_all(&state.pool)
-    .await
-    .map_err(internal_error)?;
+         WHERE codelab_id = ?",
+    );
+    if query.target_type.is_some() {
+        thread_sql.push_str(" AND target_type = ?");
+    }
+    if query.target_step_id.is_some() {
+        thread_sql.push_str(" AND target_step_id = ?");
+    }
+    thread_sql.push_str(" ORDER BY created_at ASC");
 
-    query.target_type.as_ref().map(|target_type| {
-        threads.retain(|thread| thread.target_type == *target_type);
-    });
-    if let Some(target_step_id) = query.target_step_id {
-        threads.retain(|thread| thread.target_step_id.as_deref() == Some(target_step_id.as_str()));
+    let mut thread_query =
+        sqlx::query_as::<_, InlineCommentThread>(&state.q(&thread_sql)).bind(&id);
+    if let Some(target_type) = query.target_type.as_deref() {
+        thread_query = thread_query.bind(target_type);
+    }
+    if let Some(target_step_id) = query.target_step_id.as_deref() {
+        thread_query = thread_query.bind(target_step_id);
     }
 
-    let messages = sqlx::query_as::<_, InlineCommentMessage>(&state.q(
-        "SELECT id, thread_id, codelab_id, author_role, author_id, author_name, message, CAST(created_at AS TEXT) as created_at
-         FROM inline_comment_messages
-         WHERE codelab_id = ?
-         ORDER BY created_at ASC",
-    ))
-    .bind(&id)
-    .fetch_all(&state.pool)
-    .await
-    .map_err(internal_error)?;
+    let threads = thread_query
+        .fetch_all(&state.pool)
+        .await
+        .map_err(internal_error)?;
+
+    if threads.is_empty() {
+        return Ok(Json(Vec::new()));
+    }
+
+    let messages = if query.target_type.is_some() || query.target_step_id.is_some() {
+        let mut message_sql = String::from(
+            "SELECT m.id, m.thread_id, m.codelab_id, m.author_role, m.author_id, m.author_name, m.message, CAST(m.created_at AS TEXT) as created_at
+             FROM inline_comment_messages m
+             JOIN inline_comment_threads t ON m.thread_id = t.id
+             WHERE t.codelab_id = ?",
+        );
+        if query.target_type.is_some() {
+            message_sql.push_str(" AND t.target_type = ?");
+        }
+        if query.target_step_id.is_some() {
+            message_sql.push_str(" AND t.target_step_id = ?");
+        }
+        message_sql.push_str(" ORDER BY m.created_at ASC");
+
+        let mut message_query =
+            sqlx::query_as::<_, InlineCommentMessage>(&state.q(&message_sql)).bind(&id);
+        if let Some(target_type) = query.target_type.as_deref() {
+            message_query = message_query.bind(target_type);
+        }
+        if let Some(target_step_id) = query.target_step_id.as_deref() {
+            message_query = message_query.bind(target_step_id);
+        }
+        message_query
+            .fetch_all(&state.pool)
+            .await
+            .map_err(internal_error)?
+    } else {
+        sqlx::query_as::<_, InlineCommentMessage>(&state.q(
+            "SELECT id, thread_id, codelab_id, author_role, author_id, author_name, message, CAST(created_at AS TEXT) as created_at
+             FROM inline_comment_messages
+             WHERE codelab_id = ?
+             ORDER BY created_at ASC",
+        ))
+        .bind(&id)
+        .fetch_all(&state.pool)
+        .await
+        .map_err(internal_error)?
+    };
 
     let mut grouped: HashMap<String, Vec<InlineCommentMessage>> = HashMap::new();
     for message in messages {

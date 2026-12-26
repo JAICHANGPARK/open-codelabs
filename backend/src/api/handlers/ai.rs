@@ -350,22 +350,24 @@ pub async fn add_ai_message(
     let admin = session.require_admin()?;
 
     // Verify thread belongs to user
-    let thread_exists = sqlx::query_scalar::<_, i64>(
-        &state.q("SELECT COUNT(*) FROM ai_threads WHERE id = ? AND user_id = ?"),
-    )
-    .bind(&thread_id)
-    .bind(&admin.sub)
-    .fetch_one(&state.pool)
-    .await
-    .map_err(internal_error)?;
+    let thread_exists =
+        sqlx::query(&state.q("SELECT 1 FROM ai_threads WHERE id = ? AND user_id = ? LIMIT 1"))
+            .bind(&thread_id)
+            .bind(&admin.sub)
+            .fetch_optional(&state.pool)
+            .await
+            .map_err(internal_error)?
+            .is_some();
 
-    if thread_exists == 0 {
+    if !thread_exists {
         return Err(forbidden());
     }
 
     let message_id = uuid::Uuid::new_v4().to_string();
     let grounding_metadata = payload.grounding_metadata.map(|m| m.to_string());
     let usage_metadata = payload.usage_metadata.map(|m| m.to_string());
+
+    let mut tx = state.pool.begin().await.map_err(internal_error)?;
 
     let message = sqlx::query_as::<_, AiMessage>(&state.q(
         "INSERT INTO ai_messages (id, thread_id, role, content, grounding_metadata, usage_metadata) VALUES (?, ?, ?, ?, ?, ?) RETURNING id, thread_id, role, content, grounding_metadata, usage_metadata, CAST(created_at AS TEXT) as created_at"
@@ -376,16 +378,18 @@ pub async fn add_ai_message(
     .bind(&payload.content)
     .bind(&grounding_metadata)
     .bind(&usage_metadata)
-    .fetch_one(&state.pool)
+    .fetch_one(&mut *tx)
     .await
     .map_err(internal_error)?;
 
-    // Update thread updated_at
+    // Update thread updated_at atomically with message insert
     sqlx::query(&state.q("UPDATE ai_threads SET updated_at = CURRENT_TIMESTAMP WHERE id = ?"))
         .bind(&thread_id)
-        .execute(&state.pool)
+        .execute(&mut *tx)
         .await
         .map_err(internal_error)?;
+
+    tx.commit().await.map_err(internal_error)?;
 
     Ok(Json(message))
 }
@@ -399,16 +403,16 @@ pub async fn get_ai_messages(
     let admin = session.require_admin()?;
 
     // Verify thread belongs to user
-    let thread_exists = sqlx::query_scalar::<_, i64>(
-        &state.q("SELECT COUNT(*) FROM ai_threads WHERE id = ? AND user_id = ?"),
-    )
-    .bind(&thread_id)
-    .bind(&admin.sub)
-    .fetch_one(&state.pool)
-    .await
-    .map_err(internal_error)?;
+    let thread_exists =
+        sqlx::query(&state.q("SELECT 1 FROM ai_threads WHERE id = ? AND user_id = ? LIMIT 1"))
+            .bind(&thread_id)
+            .bind(&admin.sub)
+            .fetch_optional(&state.pool)
+            .await
+            .map_err(internal_error)?
+            .is_some();
 
-    if thread_exists == 0 {
+    if !thread_exists {
         return Err(forbidden());
     }
 
