@@ -42,7 +42,7 @@
 		"@supabase/supabase-js": "^2.120.1",
 		"class-variance-authority": "^0.7.1",
 		"crypto-js": "^4.2.0",
-		"dompurify": "^3.5.1",
+		"dompurify": "^3.5.2",
 		"firebase": "^13.5.1",
 		"highlight.js": "^11.13.0",
 		"html-docx-js-typescript": "^0.1.5",
