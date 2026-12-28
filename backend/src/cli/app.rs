@@ -8966,7 +8966,22 @@ steps:
         };
         let addr = listener.local_addr().expect("local addr");
 
+        struct WorkspaceBaseRestore(Option<std::ffi::OsString>);
+        impl Drop for WorkspaceBaseRestore {
+            fn drop(&mut self) {
+                if let Some(prev) = self.0.take() {
+                    std::env::set_var("WORKSPACE_BASE", prev);
+                } else {
+                    std::env::remove_var("WORKSPACE_BASE");
+                }
+            }
+        }
+
+        let _workspace_env_lock = crate::domain::services::codeserver::WORKSPACE_ENV_LOCK
+            .lock()
+            .await;
         let workspace_dir = tempfile::tempdir().expect("workspace dir");
+        let _workspace_base_restore = WorkspaceBaseRestore(std::env::var_os("WORKSPACE_BASE"));
         std::env::set_var("WORKSPACE_BASE", workspace_dir.path());
 
         sqlx::any::install_default_drivers();
@@ -9122,6 +9137,5 @@ workspace:
         assert_eq!(status.workspace_structure.as_deref(), Some("folder"));
 
         server_handle.abort();
-        std::env::remove_var("WORKSPACE_BASE");
     }
 }

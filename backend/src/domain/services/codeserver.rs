@@ -527,13 +527,14 @@ impl CodeServerManager {
     }
 }
 #[cfg(test)]
+pub(crate) static WORKSPACE_ENV_LOCK: std::sync::LazyLock<tokio::sync::Mutex<()>> =
+    std::sync::LazyLock::new(|| tokio::sync::Mutex::new(()));
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::path::PathBuf;
-    use std::sync::{LazyLock, Mutex};
     use tempfile::tempdir;
-
-    static FS_ENV_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 
     struct EnvVarRestore {
         key: &'static str,
@@ -681,7 +682,7 @@ mod tests {
 
     #[test]
     fn test_is_writable_directory_and_resolve_base_paths() -> Result<()> {
-        let _lock = FS_ENV_LOCK.lock().expect("fs env lock");
+        let _lock = WORKSPACE_ENV_LOCK.blocking_lock();
         let _env_restore = EnvVarRestore::new("WORKSPACE_BASE");
         let _container_restore = EnvVarRestore::new("WORKSPACE_CONTAINER_BASE");
         std::env::remove_var("WORKSPACE_BASE");
@@ -706,7 +707,7 @@ mod tests {
     #[test]
     fn test_resolve_default_workspace_base_prefers_container_override_when_writable() -> Result<()>
     {
-        let _lock = FS_ENV_LOCK.lock().expect("fs env lock");
+        let _lock = WORKSPACE_ENV_LOCK.blocking_lock();
         let _env_restore = EnvVarRestore::new("WORKSPACE_BASE");
         let _container_restore = EnvVarRestore::new("WORKSPACE_CONTAINER_BASE");
         std::env::remove_var("WORKSPACE_BASE");
@@ -727,7 +728,7 @@ mod tests {
     #[test]
     fn test_resolve_default_workspace_base_uses_local_default_when_container_unwritable(
     ) -> Result<()> {
-        let _lock = FS_ENV_LOCK.lock().expect("fs env lock");
+        let _lock = WORKSPACE_ENV_LOCK.blocking_lock();
         let _env_restore = EnvVarRestore::new("WORKSPACE_BASE");
         let _container_restore = EnvVarRestore::new("WORKSPACE_CONTAINER_BASE");
         let _cwd_restore = CurrentDirRestore::new();
@@ -750,7 +751,7 @@ mod tests {
     {
         use std::os::unix::fs::PermissionsExt;
 
-        let _lock = FS_ENV_LOCK.lock().expect("fs env lock");
+        let _lock = WORKSPACE_ENV_LOCK.blocking_lock();
         let _env_restore = EnvVarRestore::new("WORKSPACE_BASE");
         let _container_restore = EnvVarRestore::new("WORKSPACE_CONTAINER_BASE");
         let _cwd_restore = CurrentDirRestore::new();
@@ -775,7 +776,7 @@ mod tests {
 
     #[test]
     fn test_env_var_restore_restores_existing_value() {
-        let _lock = FS_ENV_LOCK.lock().expect("fs env lock");
+        let _lock = WORKSPACE_ENV_LOCK.blocking_lock();
         let _env_restore = EnvVarRestore::new("WORKSPACE_BASE");
         std::env::set_var("WORKSPACE_BASE", "before");
         {
@@ -891,7 +892,7 @@ mod tests {
 
     #[test]
     fn test_from_env_uses_workspace_base() -> Result<()> {
-        let _lock = FS_ENV_LOCK.lock().expect("fs env lock");
+        let _lock = WORKSPACE_ENV_LOCK.blocking_lock();
         let _env_restore = EnvVarRestore::new("WORKSPACE_BASE");
         std::env::set_var("WORKSPACE_BASE", "/tmp/open-codelabs-workspace");
         let manager = CodeServerManager::from_env()?;

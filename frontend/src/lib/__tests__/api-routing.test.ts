@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test, mock } from "bun:test";
 
-const LIB_ROOT = "/Users/jaichang/Documents/GitHub/open-codelabs/frontend/src/lib";
+const LIB_ROOT = decodeURIComponent(new URL("..", import.meta.url).pathname)
+    .replace(/^\/([A-Za-z]:\/)/, "$1")
+    .replace(/\/$/, "");
 
 type ApiModule = typeof import("../api");
 
